@@ -16,7 +16,7 @@ from .guard import GAME_DETECTED_MESSAGE, GameGuard, GameRunning, game_running, 
 from .logs import setup_logging
 from .medal_local import MedalLibrary
 from .medal_online import ClipUnavailable, MedalOnline, MedalUnreachable
-from .state import State, now_local
+from .state import State, now_local, set_timezone
 
 EXIT_OK, EXIT_ERROR, EXIT_LOGIN = 0, 1, 2
 MAX_SKIPS_PER_RUN = 5
@@ -64,8 +64,9 @@ class App:
         self.args = args
         self.cfg = load_config(args.config)
         self.log = setup_logging(self.cfg.path_of("logs_dir"), args.verbose)
+        set_timezone(self.cfg["timezone"])
         self.rules = policy.Rules.from_config(self.cfg)
-        self.state = State.load(self.cfg.path_of("state_file"))
+        self.state = State.load(self.cfg.path_of("state_file"), int(self.cfg["first_clip_number"]))
         self.temp_dir = self.cfg.path_of("temp_dir")
         self.output_dir = self.cfg.path_of("output_dir")
 
@@ -100,6 +101,8 @@ class App:
     def status(self) -> int:
         now = now_local()
         d = policy.decide(now, self.state, self.rules)
+        print(f"Heure ({self.cfg['timezone'] or 'PC'}) : {now:%d/%m %H:%M}  "
+              f"(fenêtre {self.rules.start_hour:02d}h -> {self.rules.end_hour:02d}h)")
         print(f"Prochain clip      : #{self.state.clip_number}")
         print(f"Dernier post       : {self.state.data['last_post_at'] or 'jamais'}")
         print(f"Jour de publication: {d.day}  (clips dus : {max(d.owed, 0)})")

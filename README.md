@@ -3,7 +3,7 @@
 Publie automatiquement **un clip Valorant par jour** sur TikTok à partir de ta bibliothèque Medal.tv, dans l'ordre chronologique (du plus ancien au plus récent), **sans jamais tourner pendant que tu joues**.
 
 ```
-Planificateur Windows (12h00, puis toutes les heures jusqu'à 01h00)
+Planificateur Windows (toutes les heures ; publication de 13h00 à 23h00, heure de Paris)
         │
         ▼
  règles du jour ──► déjà publié / hors fenêtre / délai 8 h ? ──► sortie immédiate
@@ -21,7 +21,7 @@ Planificateur Windows (12h00, puis toutes les heures jusqu'à 01h00)
 ## Fonctionnalités
 
 - **Anti-lag** : si `VALORANT.exe` / `VALORANT-Win64-Shipping.exe` tourne (ou le client Riot en train de lancer Valorant), le script s'arrête avant tout téléchargement, encodage ou navigateur. Si tu lances une partie *pendant* un traitement, FFmpeg, le téléchargement et l'upload sont interrompus. Tout tourne en priorité basse (FFmpeg en priorité « inactive »).
-- **Fenêtre horaire** 12h00 → 01h00, aucun post entre 01h00 et 12h00.
+- **Fenêtre horaire en heure de Paris** : premier essai à 13h00, nouvel essai toutes les heures jusqu'à 23h00, aucun post entre 23h00 et 13h00. Le fuseau du PC n'a pas d'importance (`timezone` dans `config.json`).
 - **Anti-spam** : 1 clip par jour. Un jour manqué est rattrapé dans la fenêtre suivante, avec **au moins 8 h entre deux posts** ; sinon la suite part au lendemain. Jamais plus de 2 posts par jour.
 - **Sources Medal hybrides** :
   - les clips présents sur le disque (bibliothèque de l'app Medal + scan du dossier de clips) ;
@@ -86,9 +86,9 @@ Codes de sortie : `0` OK ou rien à faire, `1` erreur (nouvel essai à l'heure s
 
 `setup_scheduler.ps1` crée la tâche **1day1clip** :
 
-- tous les jours à **12h00**, puis **toutes les heures pendant 13 h** (dernier essai vers 00h00-01h00) ;
+- lancée **toutes les heures, à l'heure pile** ; c'est le script qui décide de publier ou non, en **heure de Paris** (13h00 → 23h00). Les heures du Planificateur suivent le fuseau du PC : décider dans le script garde la bonne fenêtre même si le PC est à l'heure de Montréal, y compris pendant les semaines où l'heure d'été ne change pas à la même date ;
 - lancée avec `pythonw.exe` (pas de fenêtre de console) dans ta session ;
-- démarrée dès l'allumage du PC si celui-ci était éteint à 12h00 ;
+- démarrée dès l'allumage du PC si celui-ci était éteint ;
 - une seule instance à la fois.
 
 Quand il n'y a rien à faire (clip du jour publié, hors fenêtre, Valorant ouvert), le script sort en moins d'une seconde.
@@ -99,9 +99,9 @@ powershell -ExecutionPolicy Bypass -File .\setup_scheduler.ps1 -Remove   # suppr
 
 ## Règles de publication en détail
 
-- Le « jour de publication » va de 12h00 à 01h00 le lendemain : un post à 00h30 le 22 compte pour le 21.
-- Le clip #1 est dû le jour du premier post, le #2 le lendemain, etc.
-- **Jour manqué** (session Valorant jusqu'à la fermeture de la fenêtre) : le lendemain, dès que Valorant est fermé, le clip en retard est publié. Le clip du jour suit au moins 8 h plus tard s'il reste du temps dans la fenêtre (ex. 12h00 puis 20h00), sinon il part le jour suivant.
+- Toutes les heures sont en heure de Paris. Le « jour de publication » bascule à 23h00.
+- Le premier clip porte le numéro **#0** (`first_clip_number`) et il est dû le jour du premier post ; le #1 est dû le lendemain, etc.
+- **Jour manqué** (session Valorant jusqu'à la fermeture de la fenêtre) : le lendemain, dès que Valorant est fermé, le clip en retard est publié. Le clip du jour suit au moins 8 h plus tard s'il reste du temps dans la fenêtre (ex. 13h00 puis 21h00), sinon il part le jour suivant.
 - Absence longue : seuls `max_catch_up_days` jours (2 par défaut) sont rattrapés, pour ne pas enchaîner les doubles posts pendant des semaines.
 - **Clip trop court** (< `min_video_seconds`, 10 s par défaut) : les clips suivants de la file sont ajoutés à la suite, toujours du plus ancien au plus récent, jusqu'à atteindre 10 s. La vidéo garde un seul numéro (`#N`) et tous les clips qu'elle contient sont enregistrés comme publiés. Un même clip (ou un original et son montage) n'apparaît jamais deux fois. S'il ne reste pas assez de clips pour atteindre 10 s, le script attend de nouveaux clips.
 - Si TikTok ne confirme pas visiblement la publication après le clic sur Publier, le clip est quand même marqué comme publié (`"confirmed": false`) pour ne **jamais** poster deux fois la même vidéo. `--status` le signale : vérifie ton profil TikTok.
@@ -129,7 +129,9 @@ Limite : l'ancienne API développeur de Medal n'accepte plus de clés et le list
 | `online_enabled` | `true` | Télécharge les clips absents du disque. |
 | `strict_order` | `true` | Ignore un clip plus ancien que le dernier publié (ordre strict). |
 | `min_video_seconds` | `10` | Durée minimale d'une vidéo : les clips plus courts sont enchaînés avec les suivants (`0` = désactivé). |
-| `start_hour` / `allowed_end_hour` | `12` / `1` | Fenêtre de publication. |
+| `timezone` | `Europe/Paris` | Fuseau des heures de publication (`""` = horloge du PC). |
+| `start_hour` / `allowed_end_hour` | `13` / `23` | Fenêtre de publication. |
+| `first_clip_number` | `0` | Numéro du tout premier clip. |
 | `min_hours_between_posts` | `8` | Délai minimum entre deux posts. |
 | `max_posts_per_day` | `2` | Plafond absolu, atteint seulement en rattrapage. |
 | `max_catch_up_days` | `2` | Jours manqués rattrapés au maximum. |
@@ -155,7 +157,7 @@ Limite : l'ancienne API développeur de Medal n'accepte plus de clés et le list
 
 | Champ | Contenu |
 |---|---|
-| `clip_number` | Numéro du **prochain** clip publié (commence à 1). |
+| `clip_number` | Numéro du **prochain** clip publié (commence à 0). |
 | `last_post_at` | Date/heure du dernier post réussi. |
 | `anchor` | Jour et numéro de référence pour le rythme quotidien. |
 | `published` | Historique : numéro, date, durée, clips utilisés (`clips` : fichier, ID Medal, durée), légende, confirmation. |

@@ -101,3 +101,31 @@ def test_force_morning_post_counts_for_today():
     s = FakeState()
     s.post(at(21, 10))                 # --force à 10h le 21
     assert not decide(at(21, 12), s, R).allowed
+
+
+def test_paris_window_13_to_23_seen_from_a_pc_in_eastern_time():
+    from zoneinfo import ZoneInfo
+    paris = Rules(start_hour=13, end_hour=23)
+    tz = ZoneInfo("Europe/Paris")
+    pc = ZoneInfo("America/Toronto")
+    # 07:00 à Toronto = 13:00 à Paris (hiver) : la fenêtre ouvre
+    assert in_window(datetime(2026, 12, 21, 7, tzinfo=pc).astimezone(tz), paris)
+    assert not in_window(datetime(2026, 12, 21, 6, 59, tzinfo=pc).astimezone(tz), paris)
+    # 17:00 à Toronto = 23:00 à Paris : fermé
+    assert not in_window(datetime(2026, 12, 21, 17, tzinfo=pc).astimezone(tz), paris)
+    # le jour de publication bascule à 23h
+    assert publishing_day(datetime(2026, 12, 21, 22, 59, tzinfo=tz), paris) == date(2026, 12, 21)
+    assert publishing_day(datetime(2026, 12, 21, 23, 0, tzinfo=tz), paris) == date(2026, 12, 22)
+
+
+def test_first_clip_is_number_zero_then_one_next_day():
+    from zoneinfo import ZoneInfo
+    paris = Rules(start_hour=13, end_hour=23)
+    tz = ZoneInfo("Europe/Paris")
+    s = FakeState(clip_number=0)
+    d = decide(datetime(2026, 12, 21, 21, 10, tzinfo=tz), s, paris)
+    assert d.allowed
+    s.post(datetime(2026, 12, 21, 21, 10, tzinfo=tz), paris)
+    assert not decide(datetime(2026, 12, 21, 22, 30, tzinfo=tz), s, paris).allowed
+    nxt = decide(datetime(2026, 12, 22, 13, 0, tzinfo=tz), s, paris)
+    assert nxt.allowed and s.clip_number == 1

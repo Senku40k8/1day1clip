@@ -28,8 +28,10 @@ DEFAULTS: dict[str, Any] = {
     "strict_order": True,             # ignore les clips plus anciens que le dernier clip publié
     "min_video_seconds": 10,          # clips plus courts : on enchaîne les suivants jusqu'à cette durée (0 = jamais)
     # --- Planification -----------------------------------------------------
-    "start_hour": 12,
-    "allowed_end_hour": 1,
+    "timezone": "Europe/Paris",       # fuseau des heures ci-dessous ("" = horloge du PC)
+    "start_hour": 13,                 # premier essai à 13h00 (heure de Paris)
+    "allowed_end_hour": 23,           # aucun post à partir de 23h00
+    "first_clip_number": 0,           # numéro du tout premier clip (#0)
     "min_hours_between_posts": 8,
     "max_posts_per_day": 2,           # plafond absolu, atteint seulement en rattrapage
     "max_catch_up_days": 2,           # nombre max de jours manqués que l'on rattrape
@@ -105,4 +107,10 @@ def load_config(path: str | os.PathLike | None = None) -> Config:
     for key in ("start_hour", "allowed_end_hour"):
         if not 0 <= int(data[key]) <= 23:
             raise ValueError(f"{key} doit être entre 0 et 23")
+    if data["timezone"]:
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+        try:
+            ZoneInfo(data["timezone"])
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise ValueError(f"Fuseau horaire inconnu : {data['timezone']} (pip install tzdata ?)") from exc
     return Config(data, cfg_path)

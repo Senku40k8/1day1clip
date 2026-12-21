@@ -7,28 +7,39 @@ import os
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 MAX_EVENTS = 300
 
+# Fuseau des règles de publication (config "timezone", ex. Europe/Paris).
+# None = fuseau de l'horloge Windows.
+_TZ: ZoneInfo | None = None
+
+
+def set_timezone(name: str | None) -> None:
+    global _TZ
+    _TZ = ZoneInfo(name) if name else None
+
 
 def now_local() -> datetime:
-    return datetime.now().astimezone()
+    """Heure actuelle dans le fuseau configuré (heure de Paris par défaut)."""
+    return datetime.now(_TZ) if _TZ else datetime.now().astimezone()
 
 
 def _parse_dt(value: str | None) -> datetime | None:
     if not value:
         return None
     dt = datetime.fromisoformat(value)
-    return dt.astimezone() if dt.tzinfo else dt.astimezone()
+    return dt.astimezone(_TZ) if _TZ else dt.astimezone()
 
 
 class State:
     """Enveloppe autour du JSON. Écriture atomique (fichier temporaire + remplacement)."""
 
-    def __init__(self, path: Path, data: dict[str, Any] | None = None):
+    def __init__(self, path: Path, data: dict[str, Any] | None = None, first_number: int = 0):
         self.path = path
         self.data: dict[str, Any] = data or {}
-        self.data.setdefault("clip_number", 1)        # numéro du PROCHAIN clip publié
+        self.data.setdefault("clip_number", first_number)  # numéro du PROCHAIN clip publié
         self.data.setdefault("last_post_at", None)
         self.data.setdefault("anchor", None)          # {"day": "AAAA-MM-JJ", "clip_number": N}
         self.data.setdefault("published", [])
@@ -37,11 +48,11 @@ class State:
 
     # --- chargement / sauvegarde ------------------------------------------
     @classmethod
-    def load(cls, path: Path) -> "State":
+    def load(cls, path: Path, first_number: int = 0) -> "State":
         if path.exists():
             with path.open(encoding="utf-8") as fh:
-                return cls(path, json.load(fh))
-        return cls(path)
+                return cls(path, json.load(fh), first_number)
+        return cls(path, first_number=first_number)
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)

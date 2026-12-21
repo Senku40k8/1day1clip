@@ -56,7 +56,7 @@ def test_all_chained_clips_are_marked_published(tmp_path):
     state = State(tmp_path / "state.json")
     state.record_publish([seg(a, 3.0), seg(b, 8.0)], datetime(2026, 7, 4, 12).astimezone(),
                          datetime(2026, 7, 4).date(), True, None, "cap")
-    assert state.clip_number == 2
+    assert state.clip_number == 1   # #0 publié, prochain #1
     entry = state.data["published"][0]
     assert [x["medal_id"] for x in entry["clips"]] == ["a", "b"] and entry["duration"] == 11.0
     todo = pending(build_queue([a, b, c]), state.known_keys(), state.last_published_recorded_at(),

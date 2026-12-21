@@ -2,7 +2,7 @@
 
 Tout est en fonctions pures (testables) : on leur passe l'heure courante et l'état.
 
-Notion de « jour de publication » : la fenêtre 12h00 -> 01h00 chevauche minuit.
+Notion de « jour de publication » : la fenêtre (ex. 12h00 -> 01h00) peut chevaucher minuit.
 Un post à 00h30 le 22 compte donc pour le jour du 21. La bascule d'un jour au
 suivant se fait à la fin de la fenêtre (01h00) : la période fermée 01h-12h porte
 déjà la date de la fenêtre qui va s'ouvrir.

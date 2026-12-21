@@ -9,8 +9,10 @@
   "strict_order": true,
   "min_video_seconds": 10,
 
-  "start_hour": 12,
-  "allowed_end_hour": 1,
+  "timezone": "Europe/Paris",
+  "start_hour": 13,
+  "allowed_end_hour": 23,
+  "first_clip_number": 0,
   "min_hours_between_posts": 8,
   "max_posts_per_day": 2,
   "max_catch_up_days": 2,
