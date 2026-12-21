@@ -1,6 +1,10 @@
-"""Montage 9:16 avec FFmpeg : fond flouté + gameplay centré.
+"""Montage 9:16 avec FFmpeg.
 
-Rendu (1080x1920) :
+Deux mises en page (config "video_layout") :
+  - "fill" (défaut) : plein écran pour téléphone. Le clip est agrandi pour couvrir
+    tout le 1080x1920 et recadré au centre (là où se trouve le viseur).
+  - "blur" : clip entier au centre sur un fond flouté :
+Rendu "blur" (1080x1920) :
   - fond : le clip agrandi pour remplir l'écran, flou gaussien (gblur) et assombri.
     Le flou est calculé en 270x480 puis agrandi : même rendu, ~16x moins de calcul.
   - premier plan : le gameplay sur toute la largeur (1080 px), ratio d'origine
@@ -105,16 +109,23 @@ def build_filter(infos: list[MediaInfo], cfg, audio_track: int = 0) -> str:
     sigma = float(cfg["background_blur_sigma"])
     bright = float(cfg["background_brightness"])
     fps = target_fps(max(i.fps for i in infos), int(cfg["video_max_fps"]))
+    fill = str(cfg["video_layout"]).lower() != "blur"
     parts, labels = [], []
     for n, info in enumerate(infos):
         fw, fh = foreground_size(info.width, info.height)
-        parts.append(
-            f"[{n}:v:0]setsar=1,split=2[bgsrc{n}][fgsrc{n}];"
-            f"[bgsrc{n}]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,"
-            f"gblur=sigma={sigma:g},scale={OUT_W}:{OUT_H}:flags=bicubic,eq=brightness={bright:g}[bg{n}];"
-            f"[fgsrc{n}]scale={fw}:{fh}:flags=lanczos[fg{n}];"
-            f"[bg{n}][fg{n}]overlay=(W-w)/2:(H-h)/2,fps={fps},format=yuv420p,setsar=1,setpts=PTS-STARTPTS[v{n}]"
-        )
+        if fill:
+            parts.append(
+                f"[{n}:v:0]setsar=1,scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=increase:flags=lanczos,"
+                f"crop={OUT_W}:{OUT_H},fps={fps},format=yuv420p,setsar=1,setpts=PTS-STARTPTS[v{n}]"
+            )
+        else:
+            parts.append(
+                f"[{n}:v:0]setsar=1,split=2[bgsrc{n}][fgsrc{n}];"
+                f"[bgsrc{n}]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,"
+                f"gblur=sigma={sigma:g},scale={OUT_W}:{OUT_H}:flags=bicubic,eq=brightness={bright:g}[bg{n}];"
+                f"[fgsrc{n}]scale={fw}:{fh}:flags=lanczos[fg{n}];"
+                f"[bg{n}][fg{n}]overlay=(W-w)/2:(H-h)/2,fps={fps},format=yuv420p,setsar=1,setpts=PTS-STARTPTS[v{n}]"
+            )
         if info.audio_streams:
             track = min(audio_track, info.audio_streams - 1)
             parts.append(

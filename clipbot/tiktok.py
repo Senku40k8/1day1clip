@@ -24,9 +24,14 @@ HASHTAG_POPUP = ('[class*="mention-list-popover"], [class*="hashtag-suggestion"]
                  '[class*="HashtagSuggestion"], [data-e2e*="hashtag"]')
 # Fenêtres à fermer si elles apparaissent (jamais « Cancel » : ça annulerait l'upload).
 DISMISS_TEXTS = re.compile(
-    r"^(Not now|Pas maintenant|Plus tard|Got it|J'ai compris|Compris|"
+    r"^(Not now|Pas maintenant|Plus tard|Got it|J['’]ai compris|Compris|"
     r"Decline optional cookies|Refuser les cookies optionnels|Allow all|Autoriser tous les cookies)$",
     re.IGNORECASE)
+# Visites guidées « nouveautés » (react-joyride) : leur voile bloque les clics.
+TOUR_BUTTONS = ('.react-joyride__tooltip button[data-action="primary"], '
+                '.react-joyride__tooltip button[data-action="skip"], '
+                '.react-joyride__tooltip button[data-action="close"]')
+TOUR_NODES = "#react-joyride-portal, .react-joyride__overlay, .react-joyride__spotlight, .__floater"
 POST_NOW_TEXTS = re.compile(r"^(Post now|Publier maintenant|Publier quand même|Post anyway)$", re.IGNORECASE)
 SUCCESS_TEXTS = re.compile(
     r"(Your video has been (uploaded|published|posted)|Video published|Video posted|"
@@ -121,16 +126,27 @@ class TikTokUploader:
 
     # --- helpers de page -------------------------------------------------------
     def _dismiss_popups(self, page) -> None:
-        for role in ("button",):
-            try:
-                loc = page.get_by_role(role, name=DISMISS_TEXTS)
-                for i in range(min(loc.count(), 3)):
-                    el = loc.nth(i)
-                    if el.is_visible():
-                        el.click(timeout=2000)
-                        self.log.debug("Fenêtre fermée : %s", el.inner_text(timeout=1000))
-            except Exception:
-                pass
+        try:
+            loc = page.get_by_role("button", name=DISMISS_TEXTS)
+            for i in range(min(loc.count(), 3)):
+                el = loc.nth(i)
+                if el.is_visible():
+                    self.log.debug("Fenêtre fermée : %s", el.inner_text(timeout=1000))
+                    el.click(timeout=2000)
+        except Exception:
+            pass
+        # Visite guidée : on clique son bouton, et si le voile reste, on le retire.
+        try:
+            tour = page.locator(TOUR_BUTTONS)
+            for i in range(min(tour.count(), 3)):
+                if tour.nth(i).is_visible():
+                    tour.nth(i).click(timeout=2000)
+                    self.log.debug("Visite guidée TikTok fermée.")
+                    page.wait_for_timeout(300)
+            if page.locator(TOUR_NODES).count():
+                page.evaluate("s => document.querySelectorAll(s).forEach(e => e.remove())", TOUR_NODES)
+        except Exception:
+            pass
 
     def _find_file_input(self, page, timeout_s: float = 60):
         deadline = time.monotonic() + timeout_s
@@ -184,7 +200,12 @@ class TikTokUploader:
 
     def _clear_editor(self, page) -> None:
         editor = page.locator(EDITOR).first
-        editor.click()
+        self._dismiss_popups(page)
+        try:
+            editor.click(timeout=5000)
+        except Exception:
+            self._dismiss_popups(page)   # une fenêtre est apparue entre-temps
+            editor.click(timeout=10000)
         page.keyboard.press("Control+A")
         page.keyboard.press("Delete")
         page.wait_for_timeout(300)

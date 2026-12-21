@@ -20,6 +20,7 @@
   "caption_template": "1 day 1 clip #{n} #valorant #valorantclips #valorantgaming #gaming #fps #valorantmoments #radiant #immortal #vct #pcgaming #gamer #fyp #foryou #viral #clip",
 
   "ffmpeg_path": "",
+  "video_layout": "fill",
   "video_crf": 20,
   "video_preset": "medium",
   "video_max_fps": 60,

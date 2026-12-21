@@ -39,6 +39,7 @@ DEFAULTS: dict[str, Any] = {
     "caption_template": DEFAULT_CAPTION,
     # --- Vidéo -------------------------------------------------------------
     "ffmpeg_path": "",                # vide = PATH puis binaire fourni par imageio-ffmpeg
+    "video_layout": "fill",           # fill = plein écran téléphone (zoom + recadrage), blur = clip entier sur fond flouté
     "video_crf": 20,
     "video_preset": "medium",
     "video_max_fps": 60,

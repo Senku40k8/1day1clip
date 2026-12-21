@@ -28,7 +28,7 @@ Planificateur Windows (toutes les heures ; publication de 13h00 à 23h00, heure 
   - les clips publiés sur Medal.tv mais supprimés du disque, téléchargés en 1080p le temps de la publication.
 - **Déduplication** par ID Medal, ID local et nom de fichier. Un original et ses montages (`-trim-`) comptent pour un seul moment : le montage est publié, à la date de l'original.
 - **Clips trop courts enchaînés** : un clip de moins de 10 s est mis bout à bout avec les clips suivants (ordre chronologique) jusqu'à dépasser 10 s, dans une seule vidéo. Chaque clip utilisé est marqué comme publié : **aucun clip n'est jamais réutilisé**.
-- **Montage 9:16** 1080x1920 : fond flouté et assombri, gameplay net centré sur toute la largeur (ratio d'origine conservé), H.264/AAC, 60 fps si la source est en 60 fps.
+- **Montage 9:16 plein écran** 1080x1920 pour téléphone : le clip est agrandi et recadré au centre (viseur au milieu), H.264/AAC, 60 fps si la source est en 60 fps. Avec `"video_layout": "blur"`, le clip reste entier au centre sur un fond flouté.
 - **Publication TikTok** via le navigateur (Edge par défaut) avec une session gardée en local, légende exacte `1 day 1 clip #N #valorant ...`.
 
 ## Installation
@@ -137,6 +137,7 @@ Limite : l'ancienne API développeur de Medal n'accepte plus de clés et le list
 | `max_catch_up_days` | `2` | Jours manqués rattrapés au maximum. |
 | `caption_template` | `1 day 1 clip #{n} ...` | Légende (`{n}` = numéro du clip). |
 | `ffmpeg_path` | `""` | Chemin de FFmpeg ; vide = PATH puis imageio-ffmpeg. |
+| `video_layout` | `fill` | `fill` = plein écran (zoom + recadrage au centre), `blur` = clip entier sur fond flouté. |
 | `video_crf` / `video_preset` | `20` / `medium` | Qualité / vitesse d'encodage x264. |
 | `video_max_fps` | `60` | Cadence maximale. |
 | `background_blur_sigma` / `background_brightness` | `12` / `-0.12` | Flou et assombrissement du fond. |

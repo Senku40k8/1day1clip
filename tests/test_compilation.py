@@ -66,8 +66,14 @@ def test_all_chained_clips_are_marked_published(tmp_path):
 
 def test_filter_concatenates_every_input_with_common_fps():
     infos = [MediaInfo(1152, 720, 59.7, 2.0, 2), MediaInfo(1920, 1080, 30.0, 9.5, 0)]
-    f = build_filter(infos, DEFAULTS, audio_track=0)
+    f = build_filter(infos, {**DEFAULTS, "video_layout": "blur"}, audio_track=0)
     assert "[0:v:0]" in f and "[1:v:0]" in f
     assert "[0:a:0]" in f and "anullsrc" in f          # 2e clip sans son -> silence
     assert f.count("fps=60") == 2
     assert f.endswith("[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]")
+
+
+def test_fill_layout_covers_the_whole_phone_screen():
+    f = build_filter([MediaInfo(1920, 1080, 60.0, 12.0, 1)], DEFAULTS)
+    assert "force_original_aspect_ratio=increase" in f and "crop=1080:1920" in f
+    assert "gblur" not in f and "overlay" not in f
