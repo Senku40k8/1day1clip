@@ -32,6 +32,13 @@ TOUR_BUTTONS = ('.react-joyride__tooltip button[data-action="primary"], '
                 '.react-joyride__tooltip button[data-action="skip"], '
                 '.react-joyride__tooltip button[data-action="close"]')
 TOUR_NODES = "#react-joyride-portal, .react-joyride__overlay, .react-joyride__spotlight, .__floater"
+# Vérification automatique de TikTok après l'upload (~30 s) : publier avant la fin
+# ouvre la fenêtre « Continuer à publier ? ». On attend donc qu'elle soit terminée.
+CHECKING_TEXTS = re.compile(
+    r"(Vérification en cours|Les vérifications ne peuvent commencer|Checking in progress|"
+    r"Checks can only start|We're checking|Checking\.\.\.)", re.IGNORECASE)
+CONTENT_URL = "https://www.tiktok.com/tiktokstudio/content"
+CONFIRM_DIALOG = re.compile(r"(Continuer à publier|Continue to post|Publier maintenant|Post now)", re.IGNORECASE)
 POST_NOW_TEXTS = re.compile(r"^(Post now|Publier maintenant|Publier quand même|Post anyway)$", re.IGNORECASE)
 SUCCESS_TEXTS = re.compile(
     r"(Your video has been (uploaded|published|posted)|Video published|Video posted|"
@@ -67,9 +74,9 @@ class TikTokUploader:
         self.log = get_logger()
 
     # --- navigateur --------------------------------------------------------
-    def _launch(self, pw, headless: bool):
+    def _launch(self, pw, headless: bool, offscreen: bool = True):
         args = ["--disable-blink-features=AutomationControlled"]
-        if self.cfg["browser_offscreen"] and not headless:
+        if offscreen and self.cfg["browser_offscreen"] and not headless:
             args.append("--window-position=-2400,-2400")
         opts = dict(user_data_dir=str(self.profile_dir), headless=headless, args=args,
                     ignore_default_args=["--enable-automation"], viewport={"width": 1366, "height": 900},
@@ -104,7 +111,7 @@ class TikTokUploader:
         from playwright.sync_api import sync_playwright
         self.profile_dir.mkdir(parents=True, exist_ok=True)
         with sync_playwright() as pw:
-            ctx = self._launch(pw, headless=False)
+            ctx = self._launch(pw, headless=False, offscreen=False)   # tu dois voir la fenêtre
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
             page.goto(LOGIN_URL)
             print("\nConnecte-toi à TikTok dans la fenêtre ouverte (le QR code depuis l'app est le plus simple).")
@@ -212,7 +219,19 @@ class TikTokUploader:
 
     def _type_caption(self, page, caption: str, select_hashtags: bool) -> None:
         self._clear_editor(page)
-        words = caption.split(" ")
+        lines = caption.split("\n")
+        for n, line in enumerate(lines):
+            self._type_line(page, line, select_hashtags)
+            if n < len(lines) - 1:
+                # un espace ferme une éventuelle liste de suggestions avant le retour à la ligne
+                page.keyboard.type(" ")
+                page.wait_for_timeout(300)
+                page.keyboard.press("Enter")
+                page.wait_for_timeout(150)
+        page.wait_for_timeout(500)
+
+    def _type_line(self, page, line: str, select_hashtags: bool) -> None:
+        words = line.split(" ")
         for i, word in enumerate(words):
             last = i == len(words) - 1
             if word.startswith("#") and len(word) > 1 and select_hashtags:
@@ -232,7 +251,6 @@ class TikTokUploader:
                     page.keyboard.type(" ")
             else:
                 page.keyboard.type(word + ("" if last else " "), delay=25)
-        page.wait_for_timeout(500)
 
     def _set_caption(self, page, caption: str) -> None:
         page.locator(EDITOR).first.wait_for(state="visible", timeout=60000)
@@ -247,21 +265,105 @@ class TikTokUploader:
         if got != expected:
             raise TikTokError(f"légende incorrecte dans l'éditeur : {got!r}")
 
-    def _wait_confirmation(self, page, timeout_s: float = 180) -> bool:
+    @staticmethod
+    def _visible_text(page, pattern) -> bool:
+        """Texte réellement affiché ? (TikTok garde dans la page des statuts masqués,
+        par ex. « Vérification en cours » reste présent mais caché une fois terminé.)"""
+        try:
+            loc = page.get_by_text(pattern)
+            return any(loc.nth(i).is_visible() for i in range(min(loc.count(), 10)))
+        except Exception:
+            return False
+
+    def _wait_checks(self, page) -> None:
+        """Attend (brièvement) la fin de la vérification de contenu de TikTok.
+
+        Elle prend ~30 s ; l'attendre évite la fenêtre « Continuer à publier ? ». Au-delà de
+        `tiktok_check_wait_seconds`, on publie quand même (la vérification finit après).
+        """
+        timeout_s = float(self.cfg["tiktok_check_wait_seconds"])
+        if timeout_s <= 0:
+            return
         deadline = time.monotonic() + timeout_s
+        announced = False
+        while time.monotonic() < deadline:
+            self._check_game()
+            self._dismiss_popups(page)
+            checking = self._visible_text(page, CHECKING_TEXTS)
+            if not checking:
+                if announced:
+                    self.log.info("Vérification TikTok terminée.")
+                return
+            if not announced:
+                self.log.info("Vérification du contenu par TikTok en cours, attente avant de publier...")
+                announced = True
+            page.wait_for_timeout(3000)
+        self.log.info("Vérification TikTok toujours en cours après %d s : publication quand même.", timeout_s)
+
+    def _confirm_dialog_button(self, page):
+        """Bouton « Publier maintenant » de la fenêtre « Continuer à publier ? », s'il est affiché."""
+        for sel in ('[role="dialog"]', '[class*="TUXModal"]', '[class*="modal"]', '[class*="Modal"]'):
+            try:
+                box = page.locator(sel).filter(has_text=CONFIRM_DIALOG)
+                for i in range(min(box.count(), 3)):
+                    btn = box.nth(i).get_by_role("button", name=POST_NOW_TEXTS)
+                    if btn.count() and btn.first.is_visible():
+                        return btn.first
+            except Exception:
+                continue
+        try:
+            btn = page.get_by_role("button", name=POST_NOW_TEXTS)
+            if btn.count() and btn.last.is_visible():
+                return btn.last
+        except Exception:
+            pass
+        return None
+
+    def _wait_confirmation(self, page, timeout_s: float = 120) -> bool:
+        deadline = time.monotonic() + timeout_s
+        clicks, last_click = 0, 0.0
         while time.monotonic() < deadline:
             try:
-                confirm = page.get_by_role("button", name=POST_NOW_TEXTS)
-                if confirm.count() and confirm.first.is_visible():
-                    self.log.info("Confirmation « Publier maintenant » validée.")
-                    confirm.first.click()
                 if "/tiktokstudio/content" in page.url or "/creator-center/content" in page.url:
                     return True
                 if page.get_by_text(SUCCESS_TEXTS).count():
                     return True
-            except Exception:
-                pass
+                btn = self._confirm_dialog_button(page)
+                # un clic, puis on laisse 10 s à TikTok avant d'en refaire un (3 max)
+                if btn is not None and clicks < 3 and time.monotonic() - last_click > 10:
+                    clicks += 1
+                    last_click = time.monotonic()
+                    self.log.info("Fenêtre « Continuer à publier ? » : clic sur « Publier maintenant » (%d/3).", clicks)
+                    if clicks == 1:
+                        btn.click(timeout=5000)
+                    elif clicks == 2:
+                        btn.dispatch_event("click")
+                    else:
+                        btn.focus()
+                        page.keyboard.press("Enter")
+            except Exception as exc:
+                self.log.debug("Confirmation : %s", exc)
             page.wait_for_timeout(1500)
+        return False
+
+    @staticmethod
+    def _caption_marker(caption: str) -> re.Pattern:
+        """Première ligne de la légende (« 1 day 1 clip #N »), pour retrouver la vidéo en ligne."""
+        first = _normalize(caption.split("\n")[0])
+        return re.compile(re.escape(first) + r"(?!\d)")
+
+    def _is_online(self, page, caption: str) -> bool:
+        """La vidéo apparaît-elle dans la liste des publications de TikTok Studio ?"""
+        marker = self._caption_marker(caption)
+        try:
+            page.goto(CONTENT_URL, wait_until="domcontentloaded")
+            for _ in range(8):
+                page.wait_for_timeout(2500)
+                self._dismiss_popups(page)
+                if marker.search(_normalize(page.inner_text("body"))):
+                    return True
+        except Exception as exc:
+            self.log.debug("Lecture de TikTok Studio impossible : %s", exc)
         return False
 
     # --- publication -----------------------------------------------------------
@@ -280,12 +382,22 @@ class TikTokUploader:
                     raise NotLoggedIn("TikTok redirige vers la connexion : relance `python main.py --login`")
                 self._check_game()
 
+                # Garde-fou anti-doublon : la vidéo est-elle déjà en ligne ?
+                if submit and self._is_online(page, caption):
+                    self.log.warning("« %s » est déjà sur TikTok : rien n'est republié.",
+                                     _normalize(caption.split("\n")[0]))
+                    return PublishResult(True, True, self._screenshot(page, "already-online"))
+                if submit:
+                    page.goto(self.cfg["tiktok_upload_url"], wait_until="domcontentloaded")
+                    page.wait_for_timeout(3000)
+
                 self.log.info("Upload de %s sur TikTok...", video.name)
                 self._find_file_input(page).set_input_files(str(video))
                 self._wait_upload_done(page)
                 self.log.info("Upload terminé, saisie de la légende.")
                 self._set_caption(page, caption)
                 self._dismiss_popups(page)
+                self._wait_checks(page)
 
                 if not submit:
                     shot = self._screenshot(page, "no-publish")
@@ -299,6 +411,13 @@ class TikTokUploader:
                 self.log.info("Clic sur Publier effectué, attente de la confirmation...")
                 confirmed = self._wait_confirmation(page)
                 shot = self._screenshot(page, "published" if confirmed else "unconfirmed")
+                if not confirmed:
+                    # Vérité terrain : la liste des publications de TikTok Studio.
+                    if self._is_online(page, caption):
+                        self.log.info("Vidéo retrouvée dans TikTok Studio : publication confirmée.")
+                        return PublishResult(True, True, shot)
+                    raise TikTokError("TikTok n'a pas publié la vidéo (absente de TikTok Studio) : "
+                                      f"nouvel essai à la prochaine exécution (capture : {shot}).")
                 return PublishResult(True, confirmed, shot)
             except Exception:
                 self._screenshot(page, "error")

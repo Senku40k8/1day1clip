@@ -12,3 +12,5 @@ browser_profile/
 output/
 temp/
 logs/
+music/*
+!music/LISEZMOI.txt

@@ -17,6 +17,7 @@ FFmpeg tourne en priorité « inactive » et est tué si Valorant démarre.
 
 from __future__ import annotations
 
+import math
 import re
 import shutil
 import subprocess
@@ -81,6 +82,32 @@ def probe(ffmpeg: str, path: Path) -> MediaInfo:
                      duration=duration, audio_streams=len(re.findall(r"Stream #\S+.*?Audio:", text)))
 
 
+def mean_volume(ffmpeg: str, path: Path, stream: str = "0:a:0") -> float | None:
+    """Volume moyen (dB) d'une piste audio, via le filtre volumedetect."""
+    proc = subprocess.run([ffmpeg, "-hide_banner", "-nostats", "-i", str(path), "-map", stream,
+                           "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", creationflags=IDLE_PRIORITY | NO_WINDOW)
+    m = re.search(r"mean_volume: (-?[\d.]+) dB", proc.stderr)
+    return float(m.group(1)) if m else None
+
+
+def music_gain(ffmpeg: str, sources: list[tuple[Path, "MediaInfo"]], music: Path, cfg,
+               audio_track: int = 0) -> float:
+    """Gain à appliquer à la musique pour qu'elle soit `music_db_below_game` dB sous le jeu."""
+    power, weight = 0.0, 0.0
+    for path, info in sources:
+        if not info.audio_streams:
+            continue
+        db = mean_volume(ffmpeg, path, f"0:a:{min(audio_track, info.audio_streams - 1)}")
+        if db is not None and db > -90:
+            power += info.duration * 10 ** (db / 10)
+            weight += info.duration
+    game_db = 10 * math.log10(power / weight) if weight else -40.0
+    music_db = mean_volume(ffmpeg, music) or -20.0
+    target = game_db - float(cfg["music_db_below_game"])
+    return min(1.0, 10 ** ((target - music_db) / 20))
+
+
 def target_fps(src_fps: float, max_fps: int = 60) -> str:
     """60 fps si la source est en ~60 fps, sinon la cadence d'origine (plafonnée)."""
     if src_fps >= 47:
@@ -98,7 +125,8 @@ def foreground_size(w: int, h: int) -> tuple[int, int]:
     return round(OUT_H * w / h / 2) * 2, OUT_H
 
 
-def build_filter(infos: list[MediaInfo], cfg, audio_track: int = 0) -> str:
+def build_filter(infos: list[MediaInfo], cfg, audio_track: int = 0, music: bool = False,
+                 music_gain_value: float = 0.05) -> str:
     """Graphe FFmpeg : chaque entrée est mise en 9:16, puis toutes sont enchaînées (concat).
 
     Toutes les entrées passent à la même cadence (60 fps si l'une d'elles est en ~60 fps)
@@ -136,11 +164,26 @@ def build_filter(infos: list[MediaInfo], cfg, audio_track: int = 0) -> str:
             parts.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{info.duration:.3f},"
                          f"aformat=sample_fmts=fltp:channel_layouts=stereo[a{n}]")
         labels.append(f"[v{n}][a{n}]")
-    parts.append(f"{''.join(labels)}concat=n={len(infos)}:v=1:a=1[v][a]")
+    if not music:
+        parts.append(f"{''.join(labels)}concat=n={len(infos)}:v=1:a=1[v][a]")
+        return ";".join(parts)
+    # Musique de fond (dernière entrée, bouclée) : très bas volume, fondus d'entrée et de
+    # sortie, mixée sous le son du jeu sans le baisser (normalize=0).
+    total = sum(i.duration for i in infos)
+    vol = music_gain_value
+    fade_out = max(0.0, total - 2.0)
+    parts.append(f"{''.join(labels)}concat=n={len(infos)}:v=1:a=1[v][game]")
+    parts.append(
+        f"[{len(infos)}:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+        f"atrim=0:{total:.3f},asetpts=PTS-STARTPTS,volume={vol:g},"
+        f"afade=t=in:d=1.5,afade=t=out:st={fade_out:.3f}:d=2[bgm]"
+    )
+    parts.append("[game][bgm]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]")
     return ";".join(parts)
 
 
-def render(sources: list[tuple[Path, MediaInfo]], dest: Path, cfg, guard, audio_track: int = 0) -> Path:
+def render(sources: list[tuple[Path, MediaInfo]], dest: Path, cfg, guard, audio_track: int = 0,
+           music: Path | None = None) -> Path:
     """Encode un ou plusieurs clips (bout à bout, dans l'ordre) en 9:16 dans `dest`.
 
     Lève GameRunning si Valorant démarre pendant l'encodage.
@@ -150,15 +193,26 @@ def render(sources: list[tuple[Path, MediaInfo]], dest: Path, cfg, guard, audio_
     infos = [info for _, info in sources]
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(dest.stem + ".part.mp4")
+    threads = int(cfg["ffmpeg_threads"])
     cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y"]
+    if threads > 0:   # limite aussi les filtres (flou, mise à l'échelle), pas seulement x264
+        cmd += ["-filter_complex_threads", str(threads)]
     for path, _ in sources:
         cmd += ["-i", str(path)]
+    gain = 0.0
+    if music is not None:
+        gain = music_gain(ffmpeg, sources, music, cfg, audio_track)
+        cmd += ["-stream_loop", "-1", "-i", str(music)]
+        log.info("Musique de fond : %s (%g dB sous le son du jeu, gain %.4f)", music.name,
+                 float(cfg["music_db_below_game"]), gain)
     cmd += [
-        "-filter_complex", build_filter(infos, cfg, audio_track), "-map", "[v]", "-map", "[a]",
+        "-filter_complex", build_filter(infos, cfg, audio_track, music=music is not None,
+                                        music_gain_value=gain),
+        "-map", "[v]", "-map", "[a]",
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
         "-c:v", "libx264", "-preset", str(cfg["video_preset"]), "-crf", str(cfg["video_crf"]),
         "-profile:v", "high", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
-        "-threads", str(int(cfg["ffmpeg_threads"])), str(tmp),
+        "-threads", str(threads), str(tmp),
     ]
     for path, info in sources:
         log.info("Montage 9:16 : %s (%dx%d @ %.2f fps, %.1f s)", path.name, info.width, info.height,

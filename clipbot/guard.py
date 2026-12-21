@@ -44,14 +44,22 @@ def game_running(cfg) -> list[str]:
 
 
 class GameGuard:
-    """Vérification périodique, limitée à une fois toutes les `interval` secondes."""
+    """Vérification pendant le traitement, limitée à une fois toutes les `interval` secondes.
 
-    def __init__(self, cfg, interval: float = 5.0):
+    Désactivée par défaut (`stop_if_game_starts: false`) : Valorant n'est vérifié qu'au
+    démarrage, et un traitement déjà lancé va jusqu'à la publication en arrière-plan
+    (priorité basse) même si une partie commence.
+    """
+
+    def __init__(self, cfg, interval: float = 5.0, enabled: bool | None = None):
         self.cfg = cfg
         self.interval = interval
+        self.enabled = bool(cfg["stop_if_game_starts"]) if enabled is None else enabled
         self._last = 0.0
 
     def check(self, force_now: bool = False) -> None:
+        if not self.enabled:
+            return
         now = time.monotonic()
         if not force_now and now - self._last < self.interval:
             return

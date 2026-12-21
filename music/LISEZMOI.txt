@@ -1,0 +1,4 @@
+Dépose ici des musiques LIBRES DE DROITS (mp3, m4a, wav, ogg, flac).
+Elles sont utilisées à tour de rôle, une par vidéo, à très bas volume (music_db_below_game dans config.json : 20 dB sous le son du jeu).
+Dossier vide = ambiance générée automatiquement par le script (aucun droit d'auteur).
+Sources possibles : bibliothèque audio YouTube, Pixabay Music, morceaux sous licence CC0.

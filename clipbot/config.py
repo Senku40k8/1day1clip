@@ -11,8 +11,13 @@ from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
+# Seule la 1re ligne est visible sous la vidéo : les hashtags sont repoussés plus bas
+# par des lignes « vides » (caractère invisible U+2800, que TikTok ne supprime pas),
+# donc cachés derrière « plus ».
+BLANK_LINE = "\u2800"
 DEFAULT_CAPTION = (
-    "1 day 1 clip #{n} #valorant #valorantclips #valorantgaming #gaming #fps "
+    "1 day 1 clip #{n}\n" + (BLANK_LINE + "\n") * 4 +
+    "#valorant #valorantclips #valorantgaming #gaming #fps "
     "#valorantmoments #radiant #immortal #vct #pcgaming #gamer #fyp #foryou #viral #clip"
 )
 
@@ -45,19 +50,24 @@ DEFAULTS: dict[str, Any] = {
     "video_max_fps": 60,
     "background_blur_sigma": 12,
     "background_brightness": -0.12,
-    "ffmpeg_threads": 0,              # 0 = auto
-    "audio_track": 0,                 # piste audio Medal à garder (0 = piste par défaut)
+    "ffmpeg_threads": 4,              # cœurs utilisés par FFmpeg (0 = tous) : 4 laisse de la marge au jeu
+    "audio_track": 0,
+    "music_enabled": True,            # musique de fond libre de droits, très bas volume
+    "music_dir": "music",             # tes morceaux libres de droits ; vide = ambiance générée par le script
+    "music_db_below_game": 20,        # la musique est 20 dB sous le son moyen du jeu (~10x plus faible)                 # piste audio Medal à garder (0 = piste par défaut)
     # --- TikTok ------------------------------------------------------------
     "tiktok_upload_url": "https://www.tiktok.com/tiktokstudio/upload?lang=en",
     "browser_channel": "msedge",      # msedge (installé avec Windows), chrome, ou "" pour Chromium de Playwright
     "browser_headless": False,
-    "browser_offscreen": False,       # fenêtre lancée hors de l'écran (moins intrusive)
+    "browser_offscreen": True,        # fenêtre de publication ouverte hors de l'écran (ne surgit pas en jeu)
     "hashtag_mode": "select",         # select = choisit la suggestion TikTok, plain = texte brut
     "upload_timeout_minutes": 15,
+    "tiktok_check_wait_seconds": 90,  # attente max de la vérification TikTok avant de publier (0 = aucune)
     # --- Anti-lag ----------------------------------------------------------
     "game_processes": ["VALORANT.exe", "VALORANT-Win64-Shipping.exe"],
     "riot_client_process": "RiotClientServices.exe",
-    "riot_client_always_blocks": False,  # True = bloque dès que le client Riot tourne (même dans la barre des tâches)
+    "riot_client_always_blocks": False,
+    "stop_if_game_starts": False,     # True = interrompt aussi un traitement en cours si une partie démarre  # True = bloque dès que le client Riot tourne (même dans la barre des tâches)
     # --- Chemins -----------------------------------------------------------
     "state_file": "state.json",
     "output_dir": "output",

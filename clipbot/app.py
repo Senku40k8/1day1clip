@@ -31,6 +31,8 @@ def parse_args(argv=None) -> argparse.Namespace:
                    help="ignore fenêtre horaire, quota et délai (la protection Valorant reste active)")
     p.add_argument("--no-publish", action="store_true",
                    help="va jusqu'à la page TikTok remplie mais ne clique pas sur Publier")
+    p.add_argument("--ignore-game", action="store_true",
+                   help="publie même si Valorant est ouvert (lancement manuel)")
     p.add_argument("--status", action="store_true", help="affiche l'état, la décision et les prochains clips")
     p.add_argument("--config", help="chemin d'un autre fichier de configuration")
     p.add_argument("-v", "--verbose", action="store_true", help="logs détaillés dans la console")
@@ -140,11 +142,13 @@ class App:
 
         # 2) Anti-lag : Valorant ouvert -> on ne lance rien.
         games = game_running(self.cfg)
-        if games:
+        if games and not args.ignore_game:
             self.event("WARNING", f"{GAME_DETECTED_MESSAGE} ({', '.join(games)})")
             return EXIT_OK
+        if games:
+            self.log.info("--ignore-game : Valorant ouvert (%s), traitement en arrière-plan.", ", ".join(games))
         lower_own_priority()
-        guard = GameGuard(self.cfg)
+        guard = GameGuard(self.cfg, enabled=False if args.ignore_game else None)
         self.log.info("Publication autorisée : %s.", decision.reason)
 
         # 3) File d'attente
@@ -236,8 +240,9 @@ class App:
 
         guard.check(force_now=True)
         rendered = self.output_dir / f"clip_{number:04d}.mp4"
+        from .music import pick_track
         render([(s.path, s.info) for s in comp.segments], rendered, self.cfg, guard,
-               int(self.cfg["audio_track"]))
+               int(self.cfg["audio_track"]), music=pick_track(self.cfg, self.temp_dir, number))
 
         if args.dry_run:
             self.log.info("--dry-run : vidéo prête dans %s (rien n'est publié).", rendered)

@@ -17,7 +17,7 @@
   "max_posts_per_day": 2,
   "max_catch_up_days": 2,
 
-  "caption_template": "1 day 1 clip #{n} #valorant #valorantclips #valorantgaming #gaming #fps #valorantmoments #radiant #immortal #vct #pcgaming #gamer #fyp #foryou #viral #clip",
+  "caption_template": "1 day 1 clip #{n}\n\u2800\n\u2800\n\u2800\n\u2800\n#valorant #valorantclips #valorantgaming #gaming #fps #valorantmoments #radiant #immortal #vct #pcgaming #gamer #fyp #foryou #viral #clip",
 
   "ffmpeg_path": "",
   "video_layout": "fill",
@@ -26,19 +26,24 @@
   "video_max_fps": 60,
   "background_blur_sigma": 12,
   "background_brightness": -0.12,
-  "ffmpeg_threads": 0,
+  "ffmpeg_threads": 4,
   "audio_track": 0,
+  "music_enabled": true,
+  "music_dir": "music",
+  "music_db_below_game": 20,
 
   "tiktok_upload_url": "https://www.tiktok.com/tiktokstudio/upload?lang=en",
   "browser_channel": "msedge",
   "browser_headless": false,
-  "browser_offscreen": false,
+  "browser_offscreen": true,
   "hashtag_mode": "select",
   "upload_timeout_minutes": 15,
+  "tiktok_check_wait_seconds": 90,
 
   "game_processes": ["VALORANT.exe", "VALORANT-Win64-Shipping.exe"],
   "riot_client_process": "RiotClientServices.exe",
   "riot_client_always_blocks": false,
+  "stop_if_game_starts": false,
 
   "state_file": "state.json",
   "output_dir": "output",
