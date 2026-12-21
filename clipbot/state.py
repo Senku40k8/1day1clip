@@ -88,19 +88,34 @@ class State:
                                     "level": level, "message": message})
         del self.data["events"][:-MAX_EVENTS]
 
-    def record_publish(self, clip, posted_at: datetime, day: date, confirmed: bool,
+    def record_publish(self, segments, posted_at: datetime, day: date, confirmed: bool,
                        new_anchor: tuple[date, int] | None, caption: str) -> int:
+        """Enregistre une vidéo publiée (un clip ou plusieurs clips courts enchaînés).
+
+        Les clés de TOUS les clips utilisés sont enregistrées : aucun ne sera réutilisé.
+        `recorded_at` est celui du clip le plus récent (pour l'ordre strict).
+        """
         number = self.clip_number
+        clips = [s.clip for s in segments]
+        keys: set[str] = set()
+        for c in clips:
+            keys |= c.keys
         self.data["published"].append({
             "number": number,
             "posted_at": posted_at.isoformat(timespec="seconds"),
             "publishing_day": day.isoformat(),
-            "recorded_at": clip.recorded_at.isoformat(timespec="seconds"),
-            "key": clip.key,
-            "keys": sorted(clip.keys),
-            "source": clip.source,
-            "path": str(clip.path) if clip.path else None,
-            "medal_id": clip.remote_id,
+            "recorded_at": max(c.recorded_at for c in clips).isoformat(timespec="seconds"),
+            "key": clips[0].key,
+            "keys": sorted(keys),
+            "duration": round(sum(s.duration for s in segments), 2),
+            "clips": [{
+                "key": s.clip.key,
+                "recorded_at": s.clip.recorded_at.isoformat(timespec="seconds"),
+                "source": s.clip.source,
+                "path": str(s.clip.path) if s.clip.path else None,
+                "medal_id": s.clip.remote_id,
+                "duration": round(s.duration, 2),
+            } for s in segments],
             "caption": caption,
             "confirmed": confirmed,
         })

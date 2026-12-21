@@ -26,6 +26,7 @@ DEFAULTS: dict[str, Any] = {
     "prefer_edits": True,             # un montage (-trim-) remplace l'original du même moment
     "online_enabled": True,           # télécharge depuis Medal.tv les clips absents du disque
     "strict_order": True,             # ignore les clips plus anciens que le dernier clip publié
+    "min_video_seconds": 10,          # clips plus courts : on enchaîne les suivants jusqu'à cette durée (0 = jamais)
     # --- Planification -----------------------------------------------------
     "start_hour": 12,
     "allowed_end_hour": 1,

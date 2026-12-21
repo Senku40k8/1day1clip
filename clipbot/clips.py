@@ -97,3 +97,56 @@ def pending(queue: list[Clip], known_keys: set[str], last_recorded: datetime | N
             continue
         out.append(clip)
     return out
+
+
+@dataclass
+class Segment:
+    """Un clip prêt à monter : fichier sur le disque + durée mesurée."""
+    clip: Clip
+    path: Path
+    duration: float
+    info: object = None           # video.MediaInfo
+    downloaded: bool = False      # fichier temporaire à supprimer après publication
+
+
+class Compilation:
+    """Une vidéo TikTok : un clip, ou plusieurs clips courts mis bout à bout.
+
+    Les clips sont ajoutés dans l'ordre chronologique jusqu'à atteindre
+    `min_seconds`. Un clip déjà présent (même clé, même moment, même ID Medal)
+    est refusé : aucun clip n'apparaît deux fois.
+    """
+
+    def __init__(self, min_seconds: float):
+        self.min_seconds = max(0.0, float(min_seconds))
+        self.segments: list[Segment] = []
+        self.keys: set[str] = set()
+
+    @property
+    def total(self) -> float:
+        return sum(s.duration for s in self.segments)
+
+    @property
+    def complete(self) -> bool:
+        return bool(self.segments) and self.total >= self.min_seconds
+
+    def overlaps(self, clip: Clip) -> bool:
+        return bool(clip.keys & self.keys)
+
+    def add(self, segment: Segment) -> bool:
+        if self.overlaps(segment.clip):
+            return False
+        self.segments.append(segment)
+        self.keys |= segment.clip.keys
+        return True
+
+    @property
+    def clips(self) -> list[Clip]:
+        return [s.clip for s in self.segments]
+
+    @property
+    def label(self) -> str:
+        if len(self.segments) == 1:
+            return self.segments[0].clip.label
+        return f"compilation de {len(self.segments)} clips ({self.total:.1f} s) : " + " + ".join(
+            s.clip.label for s in self.segments)

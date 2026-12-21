@@ -27,6 +27,7 @@ Planificateur Windows (12h00, puis toutes les heures jusqu'à 01h00)
   - les clips présents sur le disque (bibliothèque de l'app Medal + scan du dossier de clips) ;
   - les clips publiés sur Medal.tv mais supprimés du disque, téléchargés en 1080p le temps de la publication.
 - **Déduplication** par ID Medal, ID local et nom de fichier. Un original et ses montages (`-trim-`) comptent pour un seul moment : le montage est publié, à la date de l'original.
+- **Clips trop courts enchaînés** : un clip de moins de 10 s est mis bout à bout avec les clips suivants (ordre chronologique) jusqu'à dépasser 10 s, dans une seule vidéo. Chaque clip utilisé est marqué comme publié : **aucun clip n'est jamais réutilisé**.
 - **Montage 9:16** 1080x1920 : fond flouté et assombri, gameplay net centré sur toute la largeur (ratio d'origine conservé), H.264/AAC, 60 fps si la source est en 60 fps.
 - **Publication TikTok** via le navigateur (Edge par défaut) avec une session gardée en local, légende exacte `1 day 1 clip #N #valorant ...`.
 
@@ -102,6 +103,7 @@ powershell -ExecutionPolicy Bypass -File .\setup_scheduler.ps1 -Remove   # suppr
 - Le clip #1 est dû le jour du premier post, le #2 le lendemain, etc.
 - **Jour manqué** (session Valorant jusqu'à la fermeture de la fenêtre) : le lendemain, dès que Valorant est fermé, le clip en retard est publié. Le clip du jour suit au moins 8 h plus tard s'il reste du temps dans la fenêtre (ex. 12h00 puis 20h00), sinon il part le jour suivant.
 - Absence longue : seuls `max_catch_up_days` jours (2 par défaut) sont rattrapés, pour ne pas enchaîner les doubles posts pendant des semaines.
+- **Clip trop court** (< `min_video_seconds`, 10 s par défaut) : les clips suivants de la file sont ajoutés à la suite, toujours du plus ancien au plus récent, jusqu'à atteindre 10 s. La vidéo garde un seul numéro (`#N`) et tous les clips qu'elle contient sont enregistrés comme publiés. Un même clip (ou un original et son montage) n'apparaît jamais deux fois. S'il ne reste pas assez de clips pour atteindre 10 s, le script attend de nouveaux clips.
 - Si TikTok ne confirme pas visiblement la publication après le clic sur Publier, le clip est quand même marqué comme publié (`"confirmed": false`) pour ne **jamais** poster deux fois la même vidéo. `--status` le signale : vérifie ton profil TikTok.
 
 ## D'où viennent les clips
@@ -126,6 +128,7 @@ Limite : l'ancienne API développeur de Medal n'accepte plus de clés et le list
 | `prefer_edits` | `true` | Publie le montage plutôt que l'original d'un même moment. |
 | `online_enabled` | `true` | Télécharge les clips absents du disque. |
 | `strict_order` | `true` | Ignore un clip plus ancien que le dernier publié (ordre strict). |
+| `min_video_seconds` | `10` | Durée minimale d'une vidéo : les clips plus courts sont enchaînés avec les suivants (`0` = désactivé). |
 | `start_hour` / `allowed_end_hour` | `12` / `1` | Fenêtre de publication. |
 | `min_hours_between_posts` | `8` | Délai minimum entre deux posts. |
 | `max_posts_per_day` | `2` | Plafond absolu, atteint seulement en rattrapage. |
@@ -155,7 +158,7 @@ Limite : l'ancienne API développeur de Medal n'accepte plus de clés et le list
 | `clip_number` | Numéro du **prochain** clip publié (commence à 1). |
 | `last_post_at` | Date/heure du dernier post réussi. |
 | `anchor` | Jour et numéro de référence pour le rythme quotidien. |
-| `published` | Historique : numéro, date, clip source, ID Medal, légende, confirmation. |
+| `published` | Historique : numéro, date, durée, clips utilisés (`clips` : fichier, ID Medal, durée), légende, confirmation. |
 | `skipped` | Clips écartés (supprimés ou privés sur Medal) avec la raison. |
 | `events` | Derniers événements importants (publications, reports, erreurs). |
 

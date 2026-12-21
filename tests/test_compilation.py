@@ -1,0 +1,73 @@
+from datetime import datetime
+from pathlib import Path
+
+from clipbot.clips import Clip, Compilation, Segment, build_queue, pending
+from clipbot.config import DEFAULTS
+from clipbot.state import State
+from clipbot.video import MediaInfo, build_filter
+
+
+def clip(day: int, rid: str) -> Clip:
+    return Clip(key=f"medal:{rid}", recorded_at=datetime(2026, 7, day, 12).astimezone(),
+                source="online", moment=f"local:{rid}", remote_id=rid)
+
+
+def seg(c: Clip, duration: float) -> Segment:
+    return Segment(clip=c, path=Path(f"{c.remote_id}.mp4"), duration=duration)
+
+
+def test_long_clip_is_enough_on_its_own():
+    comp = Compilation(10)
+    comp.add(seg(clip(1, "a"), 12.0))
+    assert comp.complete and len(comp.segments) == 1
+
+
+def test_short_clips_are_chained_until_min_duration():
+    comp = Compilation(10)
+    durations = {"a": 2.0, "b": 3.5, "c": 4.0, "d": 30.0}
+    for rid in "abcd":
+        if comp.complete:
+            break
+        comp.add(seg(clip(1, rid), durations[rid]))
+    assert [s.clip.remote_id for s in comp.segments] == ["a", "b", "c", "d"]
+    assert comp.total == 39.5
+
+
+def test_exactly_min_duration_is_complete():
+    comp = Compilation(10)
+    comp.add(seg(clip(1, "a"), 4.0))
+    assert not comp.complete
+    comp.add(seg(clip(2, "b"), 6.0))
+    assert comp.complete
+
+
+def test_same_clip_is_never_used_twice_in_a_video():
+    comp = Compilation(10)
+    a = clip(1, "a")
+    assert comp.add(seg(a, 2.0))
+    same_moment = Clip(key="medal:z", recorded_at=a.recorded_at, source="online", moment="local:a")
+    assert comp.overlaps(same_moment)
+    assert not comp.add(seg(same_moment, 2.0))
+    assert len(comp.segments) == 1
+
+
+def test_all_chained_clips_are_marked_published(tmp_path):
+    a, b, c = clip(1, "a"), clip(2, "b"), clip(3, "c")
+    state = State(tmp_path / "state.json")
+    state.record_publish([seg(a, 3.0), seg(b, 8.0)], datetime(2026, 7, 4, 12).astimezone(),
+                         datetime(2026, 7, 4).date(), True, None, "cap")
+    assert state.clip_number == 2
+    entry = state.data["published"][0]
+    assert [x["medal_id"] for x in entry["clips"]] == ["a", "b"] and entry["duration"] == 11.0
+    todo = pending(build_queue([a, b, c]), state.known_keys(), state.last_published_recorded_at(),
+                   strict_order=True)
+    assert [x.remote_id for x in todo] == ["c"]
+
+
+def test_filter_concatenates_every_input_with_common_fps():
+    infos = [MediaInfo(1152, 720, 59.7, 2.0, 2), MediaInfo(1920, 1080, 30.0, 9.5, 0)]
+    f = build_filter(infos, DEFAULTS, audio_track=0)
+    assert "[0:v:0]" in f and "[1:v:0]" in f
+    assert "[0:a:0]" in f and "anullsrc" in f          # 2e clip sans son -> silence
+    assert f.count("fps=60") == 2
+    assert f.endswith("[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]")

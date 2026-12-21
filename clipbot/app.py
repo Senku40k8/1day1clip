@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from . import policy
-from .clips import Clip, build_queue, pending
+from .clips import Clip, Compilation, Segment, build_queue, pending
 from .config import PROJECT_ROOT, load_config
 from .guard import GAME_DETECTED_MESSAGE, GameGuard, GameRunning, game_running, lower_own_priority
 from .logs import setup_logging
@@ -111,8 +111,11 @@ class App:
         todo, uid = self.collect_queue()
         print(f"Compte Medal       : {uid or 'inconnu'}")
         print(f"Clips en attente   : {len(todo)}")
-        for i, clip in enumerate(todo[:10]):
-            print(f"  #{self.state.clip_number + i:<4} {clip.label}")
+        min_s = float(self.cfg["min_video_seconds"])
+        if min_s > 0:
+            print(f"  (un clip de moins de {min_s:g} s est enchaîné avec les suivants dans la même vidéo)")
+        for clip in todo[:10]:
+            print(f"  - {clip.label}")
         unconfirmed = [p for p in self.state.data["published"] if not p.get("confirmed")]
         if unconfirmed:
             print(f"/!\\ {len(unconfirmed)} publication(s) non confirmée(s), à vérifier sur TikTok :",
@@ -149,43 +152,89 @@ class App:
 
         number = self.state.clip_number
         caption = self.caption(number)
+        try:
+            comp = self._gather(todo, guard, user_id)
+            if comp is None:
+                return EXIT_OK
+            return self._process(comp, number, caption, decision, guard)
+        except GameRunning as exc:
+            self.event("WARNING", f"{GAME_DETECTED_MESSAGE} (pendant le traitement : {exc})")
+            return EXIT_OK
+        except MedalUnreachable as exc:
+            self.event("ERROR", f"Medal.tv injoignable ({exc}) : nouvel essai à la prochaine exécution.")
+            return EXIT_ERROR
+
+    # --- choix des clips ---------------------------------------------------------
+    def _fetch(self, clip: Clip, guard, user_id) -> Segment:
+        """Rend le clip disponible sur le disque (téléchargement si besoin) et mesure sa durée."""
+        from .video import RenderError, find_ffmpeg, probe
+        local_ok = clip.path is not None and clip.path.exists()
+        downloaded = not local_ok
+        if local_ok:
+            path = clip.path
+        elif not clip.remote_id:
+            raise ClipUnavailable("fichier introuvable sur le disque")
+        else:
+            path = self.temp_dir / "downloads" / f"{clip.remote_id}.mp4"
+            if not path.exists():
+                MedalOnline(self.cfg).download(clip.remote_id, path, guard, user_id)
+        try:
+            info = probe(find_ffmpeg(self.cfg["ffmpeg_path"]), path)
+        except RenderError as exc:
+            if downloaded:
+                path.unlink(missing_ok=True)
+            raise ClipUnavailable(f"vidéo illisible : {exc}") from exc
+        if info.duration <= 0:
+            raise ClipUnavailable("durée de la vidéo illisible")
+        return Segment(clip=clip, path=path, duration=info.duration, info=info, downloaded=downloaded)
+
+    def _gather(self, todo: list[Clip], guard, user_id) -> Compilation | None:
+        """Prend le prochain clip ; s'il est trop court, enchaîne les suivants (ordre
+        chronologique) jusqu'à `min_video_seconds`. Chaque clip n'est utilisé qu'une fois."""
+        min_s = float(self.cfg["min_video_seconds"])
+        comp = Compilation(min_s)
         skips = 0
         for clip in todo:
-            if skips >= MAX_SKIPS_PER_RUN:
+            if comp.complete or skips >= MAX_SKIPS_PER_RUN:
                 break
+            if comp.overlaps(clip):
+                continue
             try:
-                return self._process(clip, number, caption, decision, guard, user_id)
+                segment = self._fetch(clip, guard, user_id)
             except ClipUnavailable as exc:
                 skips += 1
                 self.event("WARNING", f"Clip ignoré ({clip.label}) : {exc}")
-                if not args.dry_run:
+                if not self.args.dry_run:
                     self.state.record_skip(clip, str(exc))
                     self.state.save()
-            except GameRunning as exc:
-                self.event("WARNING", f"{GAME_DETECTED_MESSAGE} (pendant le traitement : {exc})")
-                return EXIT_OK
-            except MedalUnreachable as exc:
-                self.event("ERROR", f"Medal.tv injoignable ({exc}) : nouvel essai à la prochaine exécution.")
-                return EXIT_ERROR
-        self.event("WARNING", "Aucun clip publiable trouvé pour cette exécution.")
-        return EXIT_OK
+                continue
+            comp.add(segment)
+            if not comp.complete:
+                self.log.info("Clip court (%.1f s) : %s -> ajout du clip suivant (%.1f s / %g s).",
+                              segment.duration, clip.label, comp.total, min_s)
 
-    def _process(self, clip: Clip, number: int, caption: str, decision, guard, user_id) -> int:
+        if not comp.segments:
+            self.event("WARNING", "Aucun clip publiable trouvé pour cette exécution.")
+            return None
+        if not comp.complete:
+            if skips >= MAX_SKIPS_PER_RUN:
+                self.event("WARNING", "Trop de clips indisponibles : nouvel essai à la prochaine exécution.")
+            else:
+                self.event("WARNING", f"Pas assez de clips pour atteindre {min_s:g} s "
+                                      f"({len(comp.segments)} clip(s), {comp.total:.1f} s) : "
+                                      "en attente de nouveaux clips Valorant.")
+            return None
+        return comp
+
+    def _process(self, comp: Compilation, number: int, caption: str, decision, guard) -> int:
         from .video import render
         args = self.args
-        self.log.info("Clip choisi pour #%d : %s", number, clip.label)
-        downloaded: Path | None = None
-        if clip.path is not None:
-            source = clip.path
-        else:
-            downloaded = self.temp_dir / "downloads" / f"{clip.remote_id}.mp4"
-            if not downloaded.exists():
-                MedalOnline(self.cfg).download(clip.remote_id, downloaded, guard, user_id)
-            source = downloaded
+        self.log.info("Vidéo #%d : %s", number, comp.label)
 
         guard.check(force_now=True)
         rendered = self.output_dir / f"clip_{number:04d}.mp4"
-        render(source, rendered, self.cfg, guard, int(self.cfg["audio_track"]))
+        render([(s.path, s.info) for s in comp.segments], rendered, self.cfg, guard,
+               int(self.cfg["audio_track"]))
 
         if args.dry_run:
             self.log.info("--dry-run : vidéo prête dans %s (rien n'est publié).", rendered)
@@ -211,17 +260,18 @@ class App:
 
         # Clic sur Publier effectué : on enregistre même sans confirmation visible,
         # pour ne jamais republier le même clip (anti-spam). À vérifier dans ce cas.
-        self.state.record_publish(clip, now_local(), decision.day, result.confirmed,
+        self.state.record_publish(comp.segments, now_local(), decision.day, result.confirmed,
                                   decision.new_anchor, caption)
         if result.confirmed:
-            self.event("INFO", f"Clip #{number} publié : {clip.label}")
+            self.event("INFO", f"Clip #{number} publié : {comp.label}")
         else:
             self.event("WARNING", f"Clip #{number} envoyé mais confirmation TikTok non détectée : "
                                   f"vérifie ton profil (capture : {result.screenshot}).")
         self.state.save()
         rendered.unlink(missing_ok=True)
-        if downloaded is not None:
-            downloaded.unlink(missing_ok=True)
+        for segment in comp.segments:
+            if segment.downloaded:
+                segment.path.unlink(missing_ok=True)
         return EXIT_OK
 
 
