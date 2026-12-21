@@ -1,0 +1,14 @@
+# Environnement Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Données locales (session TikTok, état, vidéos, logs)
+config.json
+state.json
+state.json.tmp
+browser_profile/
+output/
+temp/
+logs/

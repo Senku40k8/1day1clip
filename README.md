@@ -1,0 +1,176 @@
+# 1 day 1 clip
+
+Publie automatiquement **un clip Valorant par jour** sur TikTok à partir de ta bibliothèque Medal.tv, dans l'ordre chronologique (du plus ancien au plus récent), **sans jamais tourner pendant que tu joues**.
+
+```
+Planificateur Windows (12h00, puis toutes les heures jusqu'à 01h00)
+        │
+        ▼
+ règles du jour ──► déjà publié / hors fenêtre / délai 8 h ? ──► sortie immédiate
+        │
+        ▼
+ Valorant ouvert ? ──► oui : « Valorant détecté en cours d'exécution - report d'1 heure »
+        │ non
+        ▼
+ bibliothèque Medal (disque + Medal.tv) ─► file chronologique sans doublons
+        │
+        ▼
+ téléchargement si besoin ─► montage 9:16 (FFmpeg) ─► TikTok Studio (Playwright) ─► state.json
+```
+
+## Fonctionnalités
+
+- **Anti-lag** : si `VALORANT.exe` / `VALORANT-Win64-Shipping.exe` tourne (ou le client Riot en train de lancer Valorant), le script s'arrête avant tout téléchargement, encodage ou navigateur. Si tu lances une partie *pendant* un traitement, FFmpeg, le téléchargement et l'upload sont interrompus. Tout tourne en priorité basse (FFmpeg en priorité « inactive »).
+- **Fenêtre horaire** 12h00 → 01h00, aucun post entre 01h00 et 12h00.
+- **Anti-spam** : 1 clip par jour. Un jour manqué est rattrapé dans la fenêtre suivante, avec **au moins 8 h entre deux posts** ; sinon la suite part au lendemain. Jamais plus de 2 posts par jour.
+- **Sources Medal hybrides** :
+  - les clips présents sur le disque (bibliothèque de l'app Medal + scan du dossier de clips) ;
+  - les clips publiés sur Medal.tv mais supprimés du disque, téléchargés en 1080p le temps de la publication.
+- **Déduplication** par ID Medal, ID local et nom de fichier. Un original et ses montages (`-trim-`) comptent pour un seul moment : le montage est publié, à la date de l'original.
+- **Montage 9:16** 1080x1920 : fond flouté et assombri, gameplay net centré sur toute la largeur (ratio d'origine conservé), H.264/AAC, 60 fps si la source est en 60 fps.
+- **Publication TikTok** via le navigateur (Edge par défaut) avec une session gardée en local, légende exacte `1 day 1 clip #N #valorant ...`.
+
+## Installation
+
+Prérequis : Windows 10/11, [Python 3.11+](https://www.python.org/downloads/) (cocher « Add to PATH »), l'app Medal connectée à ton compte.
+
+```powershell
+git clone https://github.com/Senku40k8/1day1clip.git
+cd 1day1clip
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+copy config.example.json config.json
+```
+
+- **FFmpeg** : rien à installer, `imageio-ffmpeg` fournit un binaire. Si tu préfères ton propre FFmpeg (`winget install Gyan.FFmpeg`), il est utilisé en priorité.
+- **Navigateur** : Microsoft Edge (déjà présent sous Windows). Pour utiliser le Chromium de Playwright à la place : `.\.venv\Scripts\python.exe -m playwright install chromium` puis `"browser_channel": ""`.
+
+Dans `config.json`, mets au minimum l'URL de ton profil Medal (`medal_profile_url`). Le reste est détecté automatiquement.
+
+## Premier lancement
+
+```powershell
+# 1. Connexion TikTok (une seule fois) : une fenêtre s'ouvre, connecte-toi (QR code conseillé).
+.\.venv\Scripts\python.exe main.py --login
+
+# 2. Vérifier l'état et les prochains clips de la file
+.\.venv\Scripts\python.exe main.py --status
+
+# 3. Tester sans publier : télécharge + monte le prochain clip dans output\
+.\.venv\Scripts\python.exe main.py --dry-run --force
+
+# 4. Tester la page TikTok sans cliquer sur Publier (capture dans logs\)
+.\.venv\Scripts\python.exe main.py --no-publish --force
+
+# 5. Installer la tâche planifiée
+powershell -ExecutionPolicy Bypass -File .\setup_scheduler.ps1
+```
+
+## Options de la ligne de commande
+
+| Option | Effet |
+|---|---|
+| *(aucune)* | Exécution normale (celle de la tâche planifiée). |
+| `--login` | Ouvre le navigateur pour se connecter à TikTok ; la session est gardée dans `browser_profile\`. |
+| `--dry-run` | Choisit, télécharge et monte le prochain clip dans `output\`, sans ouvrir TikTok ni modifier `state.json`. |
+| `--force` | Ignore la fenêtre horaire, le quota et le délai de 8 h. **La protection Valorant reste active.** |
+| `--no-publish` | Va jusqu'à la page TikTok remplie (vidéo + légende) mais ne clique pas sur Publier. |
+| `--status` | Affiche le prochain numéro, la décision du moment, l'état de Valorant et les 10 prochains clips. |
+| `--config chemin` | Utilise un autre fichier de configuration. |
+| `-v` | Logs détaillés dans la console. |
+
+Codes de sortie : `0` OK ou rien à faire, `1` erreur (nouvel essai à l'heure suivante), `2` session TikTok à refaire (`--login`).
+
+## Planification
+
+`setup_scheduler.ps1` crée la tâche **1day1clip** :
+
+- tous les jours à **12h00**, puis **toutes les heures pendant 13 h** (dernier essai vers 00h00-01h00) ;
+- lancée avec `pythonw.exe` (pas de fenêtre de console) dans ta session ;
+- démarrée dès l'allumage du PC si celui-ci était éteint à 12h00 ;
+- une seule instance à la fois.
+
+Quand il n'y a rien à faire (clip du jour publié, hors fenêtre, Valorant ouvert), le script sort en moins d'une seconde.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\setup_scheduler.ps1 -Remove   # supprimer la tâche
+```
+
+## Règles de publication en détail
+
+- Le « jour de publication » va de 12h00 à 01h00 le lendemain : un post à 00h30 le 22 compte pour le 21.
+- Le clip #1 est dû le jour du premier post, le #2 le lendemain, etc.
+- **Jour manqué** (session Valorant jusqu'à la fermeture de la fenêtre) : le lendemain, dès que Valorant est fermé, le clip en retard est publié. Le clip du jour suit au moins 8 h plus tard s'il reste du temps dans la fenêtre (ex. 12h00 puis 20h00), sinon il part le jour suivant.
+- Absence longue : seuls `max_catch_up_days` jours (2 par défaut) sont rattrapés, pour ne pas enchaîner les doubles posts pendant des semaines.
+- Si TikTok ne confirme pas visiblement la publication après le clic sur Publier, le clip est quand même marqué comme publié (`"confirmed": false`) pour ne **jamais** poster deux fois la même vidéo. `--status` le signale : vérifie ton profil TikTok.
+
+## D'où viennent les clips
+
+L'app Medal tient sa bibliothèque dans `%APPDATA%\Medal\medal-<ID>.db`. Le script en lit une **copie** et n'écrit jamais dedans. Pour chaque clip, elle donne la date, le jeu (Valorant = catégorie `fW3AZxHf_c`), le fichier sur le disque et l'ID du clip sur Medal.tv.
+
+- Fichier présent sur le disque : il est utilisé directement.
+- Fichier supprimé mais clip en ligne : il est téléchargé depuis Medal.tv en 1080p dans `temp\`, puis supprimé après publication.
+- Le dossier de clips est lu dans les réglages Medal (`ClipFolder`, par exemple `C:\Medal`) et scanné en plus, pour les vidéos `*valorant*` absentes de la bibliothèque.
+
+Limite : l'ancienne API développeur de Medal n'accepte plus de clés et le listing d'un profil exige une session Medal. Les clips en ligne connus sont donc ceux de la bibliothèque de l'app Medal de ce PC. L'URL du profil sert à sélectionner ton compte et à vérifier que chaque clip téléchargé est bien le tien.
+
+## Configuration (`config.json`)
+
+| Clé | Défaut | Rôle |
+|---|---|---|
+| `medal_profile_url` | `""` | URL de ton profil Medal (`https://medal.tv/u/pseudo`). |
+| `medal_folder` | `""` | Dossier de clips ; vide = réglage Medal, puis `C:\Medal`, puis `Videos\Medal`. |
+| `medal_appdata_dir` | `%APPDATA%\Medal` | Dossier de données de l'app Medal. |
+| `medal_category_id` | `fW3AZxHf_c` | Identifiant Medal de Valorant. |
+| `game_keyword` | `valorant` | Filtre pour le scan de dossier. |
+| `prefer_edits` | `true` | Publie le montage plutôt que l'original d'un même moment. |
+| `online_enabled` | `true` | Télécharge les clips absents du disque. |
+| `strict_order` | `true` | Ignore un clip plus ancien que le dernier publié (ordre strict). |
+| `start_hour` / `allowed_end_hour` | `12` / `1` | Fenêtre de publication. |
+| `min_hours_between_posts` | `8` | Délai minimum entre deux posts. |
+| `max_posts_per_day` | `2` | Plafond absolu, atteint seulement en rattrapage. |
+| `max_catch_up_days` | `2` | Jours manqués rattrapés au maximum. |
+| `caption_template` | `1 day 1 clip #{n} ...` | Légende (`{n}` = numéro du clip). |
+| `ffmpeg_path` | `""` | Chemin de FFmpeg ; vide = PATH puis imageio-ffmpeg. |
+| `video_crf` / `video_preset` | `20` / `medium` | Qualité / vitesse d'encodage x264. |
+| `video_max_fps` | `60` | Cadence maximale. |
+| `background_blur_sigma` / `background_brightness` | `12` / `-0.12` | Flou et assombrissement du fond. |
+| `ffmpeg_threads` | `0` | Threads FFmpeg (0 = auto). |
+| `audio_track` | `0` | Piste audio Medal conservée (Medal enregistre parfois 2 pistes). |
+| `tiktok_upload_url` | TikTok Studio | Page d'upload. |
+| `browser_channel` | `msedge` | `msedge`, `chrome`, ou `""` (Chromium de Playwright). |
+| `browser_headless` | `false` | Navigateur invisible (TikTok bloque souvent ce mode). |
+| `browser_offscreen` | `false` | Ouvre la fenêtre hors de l'écran. |
+| `hashtag_mode` | `select` | `select` = valide les suggestions TikTok (hashtags cliquables), `plain` = texte brut. |
+| `upload_timeout_minutes` | `15` | Durée max de l'upload. |
+| `game_processes` | Valorant | Processus qui bloquent tout. |
+| `riot_client_process` | `RiotClientServices.exe` | Bloque seulement quand il lance Valorant… |
+| `riot_client_always_blocks` | `false` | …ou dès qu'il tourne si `true`. |
+| `state_file`, `output_dir`, `temp_dir`, `logs_dir`, `browser_profile_dir` | | Chemins (relatifs au projet). |
+
+## `state.json`
+
+| Champ | Contenu |
+|---|---|
+| `clip_number` | Numéro du **prochain** clip publié (commence à 1). |
+| `last_post_at` | Date/heure du dernier post réussi. |
+| `anchor` | Jour et numéro de référence pour le rythme quotidien. |
+| `published` | Historique : numéro, date, clip source, ID Medal, légende, confirmation. |
+| `skipped` | Clips écartés (supprimés ou privés sur Medal) avec la raison. |
+| `events` | Derniers événements importants (publications, reports, erreurs). |
+
+Le journal complet est dans `logs\1day1clip.log`, avec une capture d'écran TikTok à chaque publication.
+
+## Tests
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+## Dépannage
+
+- **« session TikTok absente »** : relance `main.py --login`.
+- **Le script ne trouve pas un élément de la page TikTok** : TikTok a modifié son interface. Regarde la capture `logs\*-error.png`, et lance `--no-publish --force` pour suivre l'upload à l'écran.
+- **Hashtags modifiés par les suggestions** : le script vérifie la légende et repasse automatiquement en texte brut. Pour forcer ce mode : `"hashtag_mode": "plain"`.
+- **Rien ne se publie** : `main.py --status` affiche la raison (fenêtre, délai, Valorant, file vide).
+- **Le client Riot reste ouvert en permanence** : c'est normal qu'il ne bloque pas. Seuls Valorant ou un lancement de Valorant bloquent, sauf si `riot_client_always_blocks` vaut `true`.

@@ -1,0 +1,5 @@
+psutil>=5.9
+requests>=2.31
+playwright>=1.45
+imageio-ffmpeg>=0.5   # fournit un binaire FFmpeg si FFmpeg n'est pas installé
+pytest>=8             # tests uniquement

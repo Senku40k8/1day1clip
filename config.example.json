@@ -1,0 +1,44 @@
+{
+  "medal_profile_url": "https://medal.tv/u/TON_PSEUDO",
+  "medal_folder": "",
+  "medal_appdata_dir": "%APPDATA%\\Medal",
+  "medal_category_id": "fW3AZxHf_c",
+  "game_keyword": "valorant",
+  "prefer_edits": true,
+  "online_enabled": true,
+  "strict_order": true,
+
+  "start_hour": 12,
+  "allowed_end_hour": 1,
+  "min_hours_between_posts": 8,
+  "max_posts_per_day": 2,
+  "max_catch_up_days": 2,
+
+  "caption_template": "1 day 1 clip #{n} #valorant #valorantclips #valorantgaming #gaming #fps #valorantmoments #radiant #immortal #vct #pcgaming #gamer #fyp #foryou #viral #clip",
+
+  "ffmpeg_path": "",
+  "video_crf": 20,
+  "video_preset": "medium",
+  "video_max_fps": 60,
+  "background_blur_sigma": 12,
+  "background_brightness": -0.12,
+  "ffmpeg_threads": 0,
+  "audio_track": 0,
+
+  "tiktok_upload_url": "https://www.tiktok.com/tiktokstudio/upload?lang=en",
+  "browser_channel": "msedge",
+  "browser_headless": false,
+  "browser_offscreen": false,
+  "hashtag_mode": "select",
+  "upload_timeout_minutes": 15,
+
+  "game_processes": ["VALORANT.exe", "VALORANT-Win64-Shipping.exe"],
+  "riot_client_process": "RiotClientServices.exe",
+  "riot_client_always_blocks": false,
+
+  "state_file": "state.json",
+  "output_dir": "output",
+  "temp_dir": "temp",
+  "logs_dir": "logs",
+  "browser_profile_dir": "browser_profile"
+}
