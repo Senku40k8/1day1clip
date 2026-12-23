@@ -46,3 +46,12 @@ def test_strict_order_ignores_clips_older_than_last_published():
     clips = [Clip(key="medal:old", recorded_at=t(1), source="online", moment="local:o", remote_id="old")]
     assert pending(build_queue(clips), set(), t(2), strict_order=True) == []
     assert len(pending(build_queue(clips), set(), t(2), strict_order=False)) == 1
+
+
+def test_medal_screenshots_are_detected():
+    from clipbot.medal_local import is_screenshot_blob
+    assert is_screenshot_blob(b"\x00$Valorant - Instant Screenshot (Beta)\x00contentType#29\x00")
+    assert is_screenshot_blob(b"\x00contentType#29\x00")
+    assert not is_screenshot_blob(b"\x00contentTitle$penta somptueux.mp4\x00contentType#21\x00")
+    assert not is_screenshot_blob(b"\x00contentType#15\x00")
+    assert not is_screenshot_blob(None)

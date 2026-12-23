@@ -31,6 +31,7 @@ DEFAULTS: dict[str, Any] = {
     "prefer_edits": True,             # un montage (-trim-) remplace l'original du même moment
     "online_enabled": True,           # télécharge depuis Medal.tv les clips absents du disque
     "strict_order": True,             # ignore les clips plus anciens que le dernier clip publié
+    "min_clip_seconds": 1.5,          # un clip plus court est ignoré (captures d'écran Medal = vidéos d'1 s)
     "min_video_seconds": 10,          # clips plus courts : on enchaîne les suivants jusqu'à cette durée (0 = jamais)
     # --- Planification -----------------------------------------------------
     "timezone": "Europe/Paris",       # fuseau des heures ci-dessous ("" = horloge du PC)

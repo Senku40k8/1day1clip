@@ -114,6 +114,7 @@ L'app Medal tient sa bibliothèque dans `%APPDATA%\Medal\medal-<ID>.db`. Le scri
 
 - Fichier présent sur le disque : il est utilisé directement.
 - Fichier supprimé mais clip en ligne : il est téléchargé depuis Medal.tv en 1080p dans `temp\`, puis supprimé après publication.
+- **Captures d'écran exclues** : Medal met en ligne ses captures (« Instant Screenshot ») sous forme de vidéo d'1 s. Elles sont reconnues par leur type Medal (`contentType` 29) dans la bibliothèque et au téléchargement, et ne sont jamais publiées. Filet de sécurité : toute vidéo de moins de `min_clip_seconds` (1,5 s) est écartée.
 - Le dossier de clips est lu dans les réglages Medal (`ClipFolder`, par exemple `C:\Medal`) et scanné en plus, pour les vidéos `*valorant*` absentes de la bibliothèque.
 
 Limite : l'ancienne API développeur de Medal n'accepte plus de clés et le listing d'un profil exige une session Medal. Les clips en ligne connus sont donc ceux de la bibliothèque de l'app Medal de ce PC. L'URL du profil sert à sélectionner ton compte et à vérifier que chaque clip téléchargé est bien le tien.
@@ -130,6 +131,7 @@ Limite : l'ancienne API développeur de Medal n'accepte plus de clés et le list
 | `prefer_edits` | `true` | Publie le montage plutôt que l'original d'un même moment. |
 | `online_enabled` | `true` | Télécharge les clips absents du disque. |
 | `strict_order` | `true` | Ignore un clip plus ancien que le dernier publié (ordre strict). |
+| `min_clip_seconds` | `1.5` | Un clip plus court est ignoré (captures d'écran Medal). |
 | `min_video_seconds` | `10` | Durée minimale d'une vidéo : les clips plus courts sont enchaînés avec les suivants (`0` = désactivé). |
 | `timezone` | `Europe/Paris` | Fuseau des heures de publication (`""` = horloge du PC). |
 | `start_hour` / `allowed_end_hour` | `13` / `23` | Fenêtre de publication. |

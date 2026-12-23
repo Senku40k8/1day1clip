@@ -7,6 +7,7 @@
   "prefer_edits": true,
   "online_enabled": true,
   "strict_order": true,
+  "min_clip_seconds": 1.5,
   "min_video_seconds": 10,
 
   "timezone": "Europe/Paris",

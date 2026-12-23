@@ -24,11 +24,35 @@ from .clips import Clip
 from .logs import get_logger
 
 VIDEO_EXTS = {".mp4", ".mkv", ".mov"}
+# Types de contenu Medal (champ contentType, aussi présent dans les métadonnées locales) :
+# 15 = clip, 21 = vidéo importée, 23 = montage, 29 = CAPTURE D'ÉCRAN. Medal met en ligne
+# les captures sous forme de vidéo d'1 s : on ne les publie jamais.
+SCREENSHOT_TYPES = {29}
+SCREENSHOT_TITLE = re.compile(r"screenshot|capture d'[ée]cran", re.IGNORECASE)
+# Encodage des métadonnées : clé, puis un octet dont le quartet haut donne la longueur
+# de la valeur écrite en texte (ex. b"contentType#29" : 0x23 -> 2 caractères, "29").
+CONTENT_TYPE_IN_BLOB = re.compile(rb"contentType(.)", re.DOTALL)
+TITLE_IN_BLOB = re.compile(rb"contentTitle.([ -~]{1,120})")
 # MedalTVValorant20261217214349688.mp4  /  ...-trim-1797230512248.mp4
 MEDAL_NAME = re.compile(r"^(?P<base>MedalTV.*?(?P<ts>\d{17}))(?:-trim-(?P<trim>\d{10,13}))?$",
                         re.IGNORECASE)
 TRIM = re.compile(r"-trim-(\d{10,13})$|-render", re.IGNORECASE)
 PATH_IN_BLOB = re.compile(r"[A-Za-z]:(?:\\\\|\\)[^\x00-\x1f\"]*")
+
+
+def is_screenshot_blob(meta) -> bool:
+    """La ligne de la bibliothèque Medal est-elle une capture d'écran ?"""
+    if meta is None:
+        return False
+    blob = meta if isinstance(meta, bytes) else str(meta).encode("utf-8", "replace")
+    m = CONTENT_TYPE_IN_BLOB.search(blob)
+    if m:
+        size = m.group(1)[0] >> 4
+        value = blob[m.end():m.end() + size]
+        if value.isdigit() and int(value) in SCREENSHOT_TYPES:
+            return True
+    t = TITLE_IN_BLOB.search(blob)
+    return bool(t and SCREENSHOT_TITLE.search(t.group(1).decode("latin-1")))
 
 
 def find_medal_db(appdata: Path, user_id: str | None = None) -> Path | None:
@@ -142,11 +166,13 @@ class MedalLibrary:
         con = sqlite3.connect(db_copy)
         try:
             rows = con.execute(
-                "select created_at, video_path, image_path, remote_content_id, local_content_id, parent_id "
-                "from contents where category_id = ?", (cat,)).fetchall()
+                "select created_at, video_path, image_path, remote_content_id, local_content_id, parent_id, "
+                "metadata from contents where category_id = ?", (cat,)).fetchall()
         finally:
             con.close()
 
+        screenshots = sum(1 for r in rows if is_screenshot_blob(r[6]))
+        rows = [r[:6] for r in rows if not is_screenshot_blob(r[6])]
         by_local: dict[str, tuple] = {r[4]: r for r in rows}
         clips: list[Clip] = []
 
@@ -186,8 +212,8 @@ class MedalLibrary:
                 edited_at=float(created or 0),
             ))
         n_local = sum(c.source == "local" for c in clips)
-        self.log.info("Bibliothèque Medal : %d clips Valorant sur le disque, %d uniquement en ligne.",
-                      n_local, len(clips) - n_local)
+        self.log.info("Bibliothèque Medal : %d clips Valorant sur le disque, %d uniquement en ligne "
+                      "(%d captures d'écran ignorées).", n_local, len(clips) - n_local, screenshots)
         return clips
 
     def _from_folder(self, folder: Path, known_paths: set[str]) -> list[Clip]:

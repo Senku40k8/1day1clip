@@ -75,6 +75,9 @@ class MedalOnline:
             raise MedalUnreachable("réponse Medal illisible") from exc
 
     def video_url(self, info: dict, expected_user: str | None = None) -> str:
+        from .medal_local import SCREENSHOT_TITLE, SCREENSHOT_TYPES
+        if info.get("contentType") in SCREENSHOT_TYPES or SCREENSHOT_TITLE.search(str(info.get("contentTitle") or "")):
+            raise ClipUnavailable("capture d'écran Medal, pas une vidéo")
         if info.get("categoryId") and info["categoryId"] != self.cfg["medal_category_id"]:
             raise ClipUnavailable(f"ce n'est pas un clip Valorant (catégorie {info['categoryId']})")
         poster = str((info.get("poster") or {}).get("userId") or "")

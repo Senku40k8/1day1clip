@@ -193,6 +193,8 @@ class App:
             raise ClipUnavailable(f"vidéo illisible : {exc}") from exc
         if info.duration <= 0:
             raise ClipUnavailable("durée de la vidéo illisible")
+        if info.duration < float(self.cfg["min_clip_seconds"]):
+            raise ClipUnavailable(f"vidéo de {info.duration:.1f} s seulement (capture d'écran ?)")
         return Segment(clip=clip, path=path, duration=info.duration, info=info, downloaded=downloaded)
 
     def _gather(self, todo: list[Clip], guard, user_id) -> Compilation | None:
