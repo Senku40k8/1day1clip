@@ -28,7 +28,7 @@ from .state import State, now_local, set_timezone
 
 EXIT_OK, EXIT_ERROR, EXIT_LOGIN = 0, 1, 2
 MAX_SKIPS_PER_RUN = 5
-RENDER_VERSION = 4          # à incrémenter quand le rendu change (invalide le cache)
+RENDER_VERSION = 5          # à incrémenter quand le rendu change (invalide le cache)
 LABELS = {p: SITES[p]["name"] for p in PLATFORMS}
 
 

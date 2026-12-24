@@ -38,6 +38,7 @@ Planificateur Windows (toutes les heures + réveil du PC à 13h01, heure de Pari
   - **Kill feed recopié** : le recadrage coupe le kill feed (en haut à droite du jeu) ; il est recopié en haut à droite de la vidéo verticale.
   - **Titre Medal incrusté** pendant les 3 premières secondes (« Clean quadra yoru »…), quand le clip a un vrai titre.
 - **Légende** : `1 day 1 clip #N – titre Medal` en première ligne, puis **5 hashtags** cachés quelques lignes plus bas derrière des lignes invisibles (caractère U+2800) : ils n'apparaissent qu'en ouvrant la description. Le `#N` du numéro contient un caractère invisible (U+2060) : il s'affiche comme du texte, pas comme un hashtag.
+- **Son du jeu remonté** quand Medal l'a enregistré trop bas (fréquent : environ -41 LUFS), sans saturer.
 - **Musique de fond libre de droits** (CC0), très bas volume (17 dB sous le son du jeu), **une musique différente par vidéo** : voir [Musique](#musique).
 - **Multi-plateforme** : YouTube, Instagram et Facebook reprennent les vidéos publiées sur TikTok, **avec le même numéro**, à partir du #0. Leur retard est rattrapé à **2 vidéos par jour** (au moins 2 h d'écart), puis elles suivent TikTok au rythme d'une par jour.
 - **Sécurité des comptes** : la chaîne YouTube, le compte Instagram et la Page Facebook sont vérifiés avant chaque publication ; en cas de doute, rien n'est publié. Voir [Plateformes](#plateformes-et-sécurité-des-comptes).
@@ -203,7 +204,8 @@ Les clés absentes prennent leur valeur par défaut ; `config.example.json` les 
 | `audio_track` | `0` | Piste audio Medal conservée (Medal enregistre parfois 2 pistes). |
 | `music_enabled` | `true` | Musique de fond. |
 | `music_dir` | `music` | Dossier des musiques libres de droits ; vide = ambiance générée. |
-| `music_db_below_game` | `17` | Écart entre le son moyen du jeu et la musique (plus grand = musique plus basse). |
+| `game_audio_target_db` | `-24` | Medal enregistre souvent le jeu très bas : son du jeu remonté vers ce volume moyen (sans saturer), `0` = jamais. |
+| `music_db_below_game` | `17` | Écart entre le son moyen du jeu (après remontée) et la musique (plus grand = musique plus basse). |
 | `platforms` | `["tiktok"]` | Plateformes actives : `tiktok`, `youtube`, `instagram`, `facebook`. |
 | `secondary_max_posts_per_day` | `2` | Vidéos par jour au maximum sur YouTube / Instagram / Facebook (rattrapage). |
 | `secondary_min_hours_between_posts` | `2` | Écart minimum entre deux vidéos sur une même plateforme. |

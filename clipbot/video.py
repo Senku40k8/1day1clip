@@ -128,32 +128,67 @@ def _seek_args(start: float, duration: float | None) -> list[str]:
     return args
 
 
-def mean_volume(ffmpeg: str, path: Path, stream: str = "0:a:0", start: float = 0.0,
-                duration: float | None = None) -> float | None:
-    """Volume moyen (dB) d'une piste audio, via le filtre volumedetect."""
+def volume_stats(ffmpeg: str, path: Path, stream: str = "0:a:0", start: float = 0.0,
+                 duration: float | None = None) -> tuple[float, float] | None:
+    """(volume moyen, crête) en dB d'une piste audio, via le filtre volumedetect."""
     proc = subprocess.run([ffmpeg, "-hide_banner", "-nostats", *_seek_args(start, duration), "-i", str(path),
                            "-map", stream, "-af", "volumedetect", "-f", "null", "-"],
                           capture_output=True, text=True, encoding="utf-8", errors="replace",
                           creationflags=IDLE_PRIORITY | NO_WINDOW)
-    m = re.search(r"mean_volume: (-?[\d.]+) dB", proc.stderr)
-    return float(m.group(1)) if m else None
+    mean = re.search(r"mean_volume: (-?[\d.]+) dB", proc.stderr)
+    peak = re.search(r"max_volume: (-?[\d.]+) dB", proc.stderr)
+    if not mean:
+        return None
+    return float(mean.group(1)), float(peak.group(1)) if peak else 0.0
 
 
-def music_gain(ffmpeg: str, sources: list[Source], music: Path, cfg, audio_track: int = 0) -> float:
-    """Gain à appliquer à la musique pour qu'elle soit `music_db_below_game` dB sous le jeu."""
-    power, weight = 0.0, 0.0
+def mean_volume(ffmpeg: str, path: Path, stream: str = "0:a:0", start: float = 0.0,
+                duration: float | None = None) -> float | None:
+    """Volume moyen (dB) d'une piste audio."""
+    stats = volume_stats(ffmpeg, path, stream, start, duration)
+    return stats[0] if stats else None
+
+
+GAME_PEAK_CEILING_DB = -1.5    # crête maximale du son du jeu après remontée (pas de saturation)
+GAME_MAX_BOOST_DB = 30.0
+
+
+def plan_gains(levels: list[tuple[float, float, float]], music_db: float | None, cfg) -> tuple[float, float]:
+    """Gains (jeu, musique) à partir de (durée, moyenne dB, crête dB) de chaque source.
+
+    Medal enregistre souvent le jeu très bas (≈ -44 dB de moyenne, -41 LUFS) : le son du jeu
+    est remonté vers `game_audio_target_db` sans que sa crête dépasse -1,5 dBFS, puis la
+    musique est calée `music_db_below_game` dB sous ce son remonté.
+    """
+    power = sum(d * 10 ** (m / 10) for d, m, _ in levels)
+    weight = sum(d for d, _, _ in levels)
+    game_db = 10 * math.log10(power / weight) if weight and power > 0 else -40.0
+    peak = max((pk for _, _, pk in levels), default=-40.0)
+    target = float(cfg["game_audio_target_db"])
+    boost = 0.0
+    if target < 0 and levels:
+        boost = min(target - game_db, GAME_PEAK_CEILING_DB - peak, GAME_MAX_BOOST_DB)
+        boost = max(0.0, boost)          # jamais baisser un jeu déjà fort
+    game_gain = 10 ** (boost / 20)
+    if music_db is None:
+        return game_gain, 0.0
+    music_target = game_db + boost - float(cfg["music_db_below_game"])
+    return game_gain, min(1.0, 10 ** ((music_target - music_db) / 20))
+
+
+def audio_gains(ffmpeg: str, sources: list[Source], music: Path | None, cfg,
+                audio_track: int = 0) -> tuple[float, float]:
+    """Mesure le jeu (extraits utilisés) et la musique, puis renvoie (gain du jeu, gain de la musique)."""
+    levels = []
     for src in sources:
         if not src.info.audio_streams:
             continue
-        db = mean_volume(ffmpeg, src.path, f"0:a:{min(audio_track, src.info.audio_streams - 1)}",
-                         src.start, src.duration)
-        if db is not None and db > -90:
-            power += src.length * 10 ** (db / 10)
-            weight += src.length
-    game_db = 10 * math.log10(power / weight) if weight else -40.0
-    music_db = mean_volume(ffmpeg, music) or -20.0
-    target = game_db - float(cfg["music_db_below_game"])
-    return min(1.0, 10 ** ((target - music_db) / 20))
+        stats = volume_stats(ffmpeg, src.path, f"0:a:{min(audio_track, src.info.audio_streams - 1)}",
+                             src.start, src.duration)
+        if stats and stats[0] > -90:
+            levels.append((src.length, stats[0], stats[1]))
+    music_db = (mean_volume(ffmpeg, music) or -20.0) if music is not None else None
+    return plan_gains(levels, music_db, cfg)
 
 
 # --- découpe des vidéos longues -------------------------------------------------
@@ -268,6 +303,7 @@ def wrap_hook(text: str, width: int = HOOK_LINE_CHARS, max_lines: int = HOOK_MAX
 
 def build_filter(sources: list[Source], cfg, audio_track: int = 0, music: bool = False,
                  music_gain_value: float = 0.05, hook_files: list[str] | None = None,
+                 game_gain_value: float = 1.0,
                  hook_font: str | None = None) -> str:
     """Graphe FFmpeg : chaque entrée est mise en 9:16, puis toutes sont enchaînées (concat).
 
@@ -319,7 +355,8 @@ def build_filter(sources: list[Source], cfg, audio_track: int = 0, music: bool =
             track = min(audio_track, info.audio_streams - 1)
             parts.append(
                 f"[{n}:a:{track}]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
-                f"asetpts=PTS-STARTPTS,apad,atrim=0:{length:.3f}[a{n}]"
+                f"asetpts=PTS-STARTPTS,apad,atrim=0:{length:.3f}"
+                + (f",volume={game_gain_value:.4f}" if abs(game_gain_value - 1.0) > 1e-4 else "") + f"[a{n}]"
             )
         else:
             parts.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{length:.3f},"
@@ -408,9 +445,10 @@ def render(sources: list[Source], dest: Path, cfg, guard, audio_track: int = 0,
         cmd += ["-filter_complex_threads", str(threads)]
     for src in sources:
         cmd += [*_seek_args(src.start, src.duration), "-i", str(src.path)]
-    gain = 0.0
+    game_gain, gain = audio_gains(ffmpeg, sources, music, cfg, audio_track)
+    if game_gain > 1.0001:
+        log.info("Son du jeu remonté de %.1f dB (enregistrement Medal trop bas).", 20 * math.log10(game_gain))
     if music is not None:
-        gain = music_gain(ffmpeg, sources, music, cfg, audio_track)
         cmd += ["-stream_loop", "-1", *_seek_args(music_offset, None), "-i", str(music)]
         log.info("Musique de fond : %s (à %.0f s, %g dB sous le son du jeu, gain %.4f)", music.name,
                  music_offset, float(cfg["music_db_below_game"]), gain)
@@ -419,7 +457,7 @@ def render(sources: list[Source], dest: Path, cfg, guard, audio_track: int = 0,
         log.info("Accroche incrustée (%g s) : %s", HOOK_SECONDS, hook)
     cmd += [
         "-filter_complex", build_filter(sources, cfg, audio_track, music=music is not None,
-                                        music_gain_value=gain,
+                                        music_gain_value=gain, game_gain_value=game_gain,
                                         hook_files=hook_spec[0] if hook_spec else None,
                                         hook_font=hook_spec[1] if hook_spec else None),
         "-map", "[v]", "-map", "[a]",

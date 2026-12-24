@@ -1,3 +1,4 @@
+import math
 from datetime import datetime
 from pathlib import Path
 
@@ -132,3 +133,27 @@ def test_hook_wrapping():
     assert wrap_hook("Clean quadra yoru") == ["Clean quadra yoru"]
     lines = wrap_hook("New bundle new agent new clutch on haven")
     assert all(len(line) <= 24 for line in lines) and len(lines) == 2
+
+
+def test_quiet_medal_audio_is_raised_before_placing_the_music():
+    from clipbot.video import plan_gains
+    cfg = {**DEFAULTS}
+    # clip #0 réel : jeu à -44,5 dB de moyenne, crête -23 dB ; Caves.ogg à -9,4 dB
+    game, music = plan_gains([(60.0, -44.5, -23.0)], -9.4, cfg)
+    boost = 20 * math.log10(game)
+    assert abs(boost - 20.5) < 0.01                        # jeu remonté à -24 dB
+    assert -23.0 + boost <= -1.5                           # sans saturer
+    assert abs((-9.4 + 20 * math.log10(music)) - (-24.0 - 17)) < 0.01   # musique 17 dB sous le jeu remonté
+    # crête déjà haute : la remontée s'arrête à -1,5 dBFS
+    game, _ = plan_gains([(10.0, -40.0, -5.0)], None, cfg)
+    assert abs(20 * math.log10(game) - 3.5) < 0.01
+    # jeu déjà fort ou option coupée : pas de changement
+    assert plan_gains([(10.0, -18.0, -1.0)], -10.0, cfg)[0] == 1.0
+    assert plan_gains([(10.0, -44.5, -23.0)], None, {**cfg, "game_audio_target_db": 0})[0] == 1.0
+
+
+def test_game_gain_is_applied_to_every_source():
+    info = MediaInfo(1920, 1080, 60.0, 12.0, 1)
+    f = build_filter([src(info), src(info)], DEFAULTS, game_gain_value=10.0)
+    assert f.count("volume=10.0000[a") == 2
+    assert "volume=" not in build_filter([src(info)], DEFAULTS)

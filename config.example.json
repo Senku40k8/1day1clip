@@ -43,6 +43,7 @@
   "audio_track": 0,
   "music_enabled": true,
   "music_dir": "music",
+  "game_audio_target_db": -24,
   "music_db_below_game": 17,
 
   "_plateformes": "Ajoute youtube / instagram / facebook à platforms APRÈS avoir renseigné le compte correspondant : sans lui, la publication est refusée.",
