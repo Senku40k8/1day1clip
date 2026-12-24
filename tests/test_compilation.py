@@ -4,7 +4,7 @@ from pathlib import Path
 from clipbot.clips import Clip, Compilation, Segment, build_queue, pending
 from clipbot.config import DEFAULTS
 from clipbot.state import State
-from clipbot.video import MediaInfo, build_filter
+from clipbot.video import MediaInfo, Source, best_window, build_filter, killfeed_box, plan_trim, wrap_hook
 
 
 def clip(day: int, rid: str) -> Clip:
@@ -64,9 +64,13 @@ def test_all_chained_clips_are_marked_published(tmp_path):
     assert [x.remote_id for x in todo] == ["c"]
 
 
+def src(info: MediaInfo, start: float = 0.0, duration: float | None = None) -> Source:
+    return Source(Path("x.mp4"), info, start, duration)
+
+
 def test_filter_concatenates_every_input_with_common_fps():
     infos = [MediaInfo(1152, 720, 59.7, 2.0, 2), MediaInfo(1920, 1080, 30.0, 9.5, 0)]
-    f = build_filter(infos, {**DEFAULTS, "video_layout": "blur"}, audio_track=0)
+    f = build_filter([src(i) for i in infos], {**DEFAULTS, "video_layout": "blur"}, audio_track=0)
     assert "[0:v:0]" in f and "[1:v:0]" in f
     assert "[0:a:0]" in f and "anullsrc" in f          # 2e clip sans son -> silence
     assert f.count("fps=60") == 2
@@ -74,6 +78,57 @@ def test_filter_concatenates_every_input_with_common_fps():
 
 
 def test_fill_layout_covers_the_whole_phone_screen():
-    f = build_filter([MediaInfo(1920, 1080, 60.0, 12.0, 1)], DEFAULTS)
+    f = build_filter([src(MediaInfo(1920, 1080, 60.0, 12.0, 1))], {**DEFAULTS, "killfeed_overlay": False})
     assert "force_original_aspect_ratio=increase" in f and "crop=1080:1920" in f
     assert "gblur" not in f and "overlay" not in f
+
+
+def test_killfeed_is_copied_to_the_top_right_in_fill_layout():
+    f = build_filter([src(MediaInfo(1728, 1080, 60.0, 12.0, 1))], DEFAULTS)
+    assert "alphamerge" in f and "overlay=x=462:y=250" in f
+    x, y, w, h = killfeed_box(1728, 1080)
+    assert f"crop={w}:{h}:{x}:{y}" in f
+    assert x + w <= 1728 and y == 130 and all(v % 2 == 0 for v in (x, y, w, h))
+    assert killfeed_box(1080, 1920) is None               # vidéo déjà verticale
+
+
+def test_trimmed_source_uses_its_own_length():
+    f = build_filter([src(MediaInfo(1920, 1080, 60.0, 81.0, 1), 12.5, 60.0)], DEFAULTS)
+    assert "atrim=0:60.000" in f and "atrim=0:81" not in f
+
+
+def test_hook_text_is_drawn_for_three_seconds():
+    f = build_filter([src(MediaInfo(1920, 1080, 60.0, 20.0, 1))], DEFAULTS,
+                     hook_files=["hook_line0.txt", "hook_line1.txt"], hook_font="hook_font.ttf")
+    assert f.count("drawtext=fontfile=hook_font.ttf") == 2
+    assert "enable='lt(t,3)'" in f and "[vcat]drawtext" in f and f.rstrip().endswith("[v]")
+    # « 100% headshot » : sans expansion=none, FFmpeg lit « % » comme un code et échoue
+    assert f.count("expansion=none") == 2
+
+
+def test_music_is_mixed_after_the_hook():
+    f = build_filter([src(MediaInfo(1920, 1080, 60.0, 20.0, 1))], DEFAULTS, music=True, music_gain_value=0.1,
+                     hook_files=["hook_line0.txt"], hook_font="f.ttf")
+    assert "[1:a:0]" in f and "amix=inputs=2" in f and "[game]" in f
+    assert "concat=n=1:v=1:a=1[vcat][game]" in f
+
+
+def test_trim_plan_only_for_videos_over_the_limit():
+    assert plan_trim([30.0], 60) is None
+    assert plan_trim([81.11], 60) == (0, 60.0)
+    assert plan_trim([5.0, 70.0], 60) == (1, 55.0)
+    assert plan_trim([81.0], 0) is None
+
+
+def test_best_window_prefers_the_loudest_moment_then_the_end():
+    quiet, loud = 1.0, 100.0
+    energies = [quiet] * 40 + [loud] * 5 + [quiet] * 40
+    start = best_window(energies, 10)
+    assert start <= 40 and start + 10 >= 45            # la fenêtre contient le pic
+    assert best_window([quiet] * 50, 10) == 40           # aucun pic : la fin
+
+
+def test_hook_wrapping():
+    assert wrap_hook("Clean quadra yoru") == ["Clean quadra yoru"]
+    lines = wrap_hook("New bundle new agent new clutch on haven")
+    assert all(len(line) <= 24 for line in lines) and len(lines) == 2

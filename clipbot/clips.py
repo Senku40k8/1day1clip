@@ -19,6 +19,7 @@ class Clip:
     is_edit: bool = False         # montage (trim / export de l'éditeur)
     edited_at: float = 0.0        # date du montage (pour garder le plus récent)
     keys: set[str] = field(default_factory=set)
+    title: str | None = None      # titre donné au clip dans Medal (brut)
 
     def __post_init__(self) -> None:
         self.keys.add(self.key)
@@ -79,6 +80,8 @@ def build_queue(clips: list[Clip], prefer_edits: bool = True) -> list[Clip]:
         best = min(members, key=lambda c: _preference(c, prefer_edits))
         for other in members:
             best.keys |= other.keys
+            if not best.title and other.title:
+                best.title = other.title
         best.recorded_at = min(m.recorded_at for m in members)
         queue.append(best)
 
@@ -86,12 +89,25 @@ def build_queue(clips: list[Clip], prefer_edits: bool = True) -> list[Clip]:
     return queue
 
 
+def blacklisted(clip: Clip, entries: set[str]) -> bool:
+    """Le clip est-il dans la liste noire (ID Medal, nom de fichier ou clé) ?"""
+    if not entries:
+        return False
+    names = {k.lower() for k in clip.keys}
+    names |= {k.split(":", 1)[1].lower() for k in clip.keys if ":" in k}
+    if clip.path:
+        names |= {clip.path.name.lower(), clip.path.stem.lower()}
+    return bool(names & entries)
+
+
 def pending(queue: list[Clip], known_keys: set[str], last_recorded: datetime | None,
-            strict_order: bool) -> list[Clip]:
+            strict_order: bool, blacklist: set[str] | None = None) -> list[Clip]:
     """Clips restant à publier, dans l'ordre."""
     out = []
     for clip in queue:
         if clip.keys & known_keys:
+            continue
+        if blacklist and blacklisted(clip, blacklist):
             continue
         if strict_order and last_recorded is not None and clip.recorded_at <= last_recorded:
             continue
@@ -104,9 +120,10 @@ class Segment:
     """Un clip prêt à monter : fichier sur le disque + durée mesurée."""
     clip: Clip
     path: Path
-    duration: float
+    duration: float               # durée utilisée dans la vidéo (après découpe éventuelle)
     info: object = None           # video.MediaInfo
     downloaded: bool = False      # fichier temporaire à supprimer après publication
+    start: float = 0.0            # début de l'extrait gardé (vidéo de plus d'une minute recadrée)
 
 
 class Compilation:
@@ -143,6 +160,19 @@ class Compilation:
     @property
     def clips(self) -> list[Clip]:
         return [s.clip for s in self.segments]
+
+    @property
+    def keys_list(self) -> list[str]:
+        return [s.clip.key for s in self.segments]
+
+    def title(self) -> str | None:
+        """Accroche : premier titre Medal parlant parmi les clips de la vidéo."""
+        from .captions import clean_title
+        for s in self.segments:
+            t = clean_title(s.clip.title)
+            if t:
+                return t
+        return None
 
     @property
     def label(self) -> str:

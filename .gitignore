@@ -12,5 +12,10 @@ browser_profile/
 output/
 temp/
 logs/
+# Liste noire perso (--skip)
+blacklist.txt
+
+# Musiques : seuls la liste des sources et le mode d'emploi sont versionnés
 music/*
 !music/LISEZMOI.txt
+!music/sources.json

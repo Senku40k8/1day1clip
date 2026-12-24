@@ -1,4 +1,16 @@
-Dépose ici des musiques LIBRES DE DROITS (mp3, m4a, wav, ogg, flac).
-Elles sont utilisées à tour de rôle, une par vidéo, à très bas volume (music_db_below_game dans config.json : 20 dB sous le son du jeu).
-Dossier vide = ambiance générée automatiquement par le script (aucun droit d'auteur).
-Sources possibles : bibliothèque audio YouTube, Pixabay Music, morceaux sous licence CC0.
+Musiques de fond (libres de droits)
+===================================
+
+Par défaut, ce dossier contient des morceaux CC0 (domaine public) d'OpenGameArt.org,
+listés dans sources.json (titre, auteur, page, licence, empreinte SHA-256). Ils sont
+téléchargés automatiquement s'ils manquent (empreinte vérifiée au téléchargement).
+
+- Une musique différente par vidéo : ordre mélangé à chaque cycle, jamais deux fois
+  la même d'affilée, en commençant à un endroit différent du morceau.
+- Volume très bas : music_db_below_game dans config.json (17 dB sous le son moyen
+  du jeu ; plus grand = musique plus basse).
+- Tu peux ajouter tes propres morceaux libres de droits (mp3, m4a, wav, ogg, flac) :
+  tout fichier audio de ce dossier entre dans la rotation. Pour retirer un morceau
+  CC0, supprime aussi sa ligne dans sources.json (sinon il est re-téléchargé).
+- Dossier vide et sources.json absent = ambiance générée par le script.
+- "music_enabled": false dans config.json = pas de musique.

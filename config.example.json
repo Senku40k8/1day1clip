@@ -1,4 +1,6 @@
 {
+  "_aide": "Toutes les clés sont décrites dans le README (section Configuration). Les clés absentes prennent leur valeur par défaut.",
+
   "medal_profile_url": "https://medal.tv/u/TON_PSEUDO",
   "medal_folder": "",
   "medal_appdata_dir": "%APPDATA%\\Medal",
@@ -17,8 +19,17 @@
   "min_hours_between_posts": 8,
   "max_posts_per_day": 2,
   "max_catch_up_days": 2,
+  "max_video_seconds": 60,
+  "blacklist_file": "blacklist.txt",
 
-  "caption_template": "1 day 1 clip #{n}\n\u2800\n\u2800\n\u2800\n\u2800\n#valorant #valorantclips #valorantgaming #gaming #fps #valorantmoments #radiant #immortal #vct #pcgaming #gamer #fyp #foryou #viral #clip",
+  "hashtags": {
+    "tiktok": ["valorant", "valorantclips", "valorantmoments", "fps", "fyp"],
+    "youtube": ["valorant", "valorantclips", "valorantmoments", "fps", "shorts"],
+    "instagram": ["valorant", "valorantclips", "valorantmoments", "fps", "reels"],
+    "facebook": ["valorant", "valorantclips", "valorantmoments", "fps", "reels"]
+  },
+  "caption_blank_lines": 4,
+  "hook_enabled": true,
 
   "ffmpeg_path": "",
   "video_layout": "fill",
@@ -28,10 +39,24 @@
   "background_blur_sigma": 12,
   "background_brightness": -0.12,
   "ffmpeg_threads": 4,
+  "killfeed_overlay": true,
   "audio_track": 0,
   "music_enabled": true,
   "music_dir": "music",
-  "music_db_below_game": 20,
+  "music_db_below_game": 17,
+
+  "_plateformes": "Ajoute youtube / instagram / facebook à platforms APRÈS avoir renseigné le compte correspondant : sans lui, la publication est refusée.",
+  "platforms": ["tiktok"],
+  "secondary_max_posts_per_day": 2,
+  "secondary_min_hours_between_posts": 2,
+  "youtube_channel_id": "",
+  "youtube_notify_subscribers": false,
+  "instagram_account": "",
+  "instagram_forbidden_accounts": [],
+  "facebook_page_id": "",
+  "facebook_page_name": "",
+  "notifications": true,
+  "wait_network_seconds": 90,
 
   "tiktok_upload_url": "https://www.tiktok.com/tiktokstudio/upload?lang=en",
   "browser_channel": "msedge",

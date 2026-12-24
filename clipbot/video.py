@@ -2,17 +2,19 @@
 
 Deux mises en page (config "video_layout") :
   - "fill" (défaut) : plein écran pour téléphone. Le clip est agrandi pour couvrir
-    tout le 1080x1920 et recadré au centre (là où se trouve le viseur).
-  - "blur" : clip entier au centre sur un fond flouté :
-Rendu "blur" (1080x1920) :
-  - fond : le clip agrandi pour remplir l'écran, flou gaussien (gblur) et assombri.
-    Le flou est calculé en 270x480 puis agrandi : même rendu, ~16x moins de calcul.
-  - premier plan : le gameplay sur toute la largeur (1080 px), ratio d'origine
-    conservé (1080x608 pour du 16:9, 1080x675 pour du 16:10), centré verticalement.
-  - H.264 (yuv420p, faststart) + AAC 48 kHz, 60 fps si la source est en 60 fps.
-  - plusieurs clips courts peuvent être enchaînés dans une seule vidéo (concat).
+    tout le 1080x1920 et recadré au centre (là où se trouve le viseur). Le kill feed
+    (en haut à droite du jeu, hors du cadre après recadrage) est recopié en haut à
+    droite de la vidéo, bords adoucis.
+  - "blur" : clip entier au centre sur un fond flouté (le flou est calculé en 270x480
+    puis agrandi : même rendu, ~16x moins de calcul).
 
-FFmpeg tourne en priorité « inactive » et est tué si Valorant démarre.
+Autres traitements :
+  - plusieurs clips courts peuvent être enchaînés dans une seule vidéo (concat) ;
+  - accroche : le titre Medal du clip incrusté pendant les 3 premières secondes ;
+  - musique libre de droits mixée très bas sous le son du jeu ;
+  - H.264 (yuv420p, faststart) + AAC 48 kHz, 60 fps si la source est en 60 fps.
+
+FFmpeg tourne en priorité « inactive » et peut être interrompu si Valorant démarre.
 """
 
 from __future__ import annotations
@@ -22,16 +24,34 @@ import re
 import shutil
 import subprocess
 import time
+from array import array
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 
-from .guard import GameRunning
 from .logs import get_logger
 
 OUT_W, OUT_H = 1080, 1920
 IDLE_PRIORITY = getattr(subprocess, "IDLE_PRIORITY_CLASS", 0)
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+# Kill feed de Valorant, en fractions de la HAUTEUR de l'image source (l'interface
+# du jeu suit la hauteur) : ancré en haut à droite, sous le bandeau des scores.
+KF_LEFT, KF_RIGHT = 0.46, 0.004      # distance au bord droit (début, fin)
+KF_TOP, KF_BOTTOM = 0.12, 0.28
+KF_OUT_W = 600                       # largeur dans la vidéo 1080x1920
+KF_OUT_X, KF_OUT_Y = OUT_W - KF_OUT_W - 18, 250
+KF_FEATHER = 14                      # bords adoucis (px)
+
+# Accroche (titre) : police Windows, 3 premières secondes.
+HOOK_FONTS = ("seguibl.ttf", "segoeuib.ttf", "arialbd.ttf", "impact.ttf")
+HOOK_SECONDS = 3.0
+HOOK_FADE = 0.4
+HOOK_FONT_SIZE = 66
+HOOK_LINE_CHARS = 24
+HOOK_MAX_LINES = 3
+HOOK_Y = 580                          # sous le kill feed, au-dessus du viseur
+HOOK_LINE_SPACING = 96
 
 
 class RenderError(Exception):
@@ -45,6 +65,21 @@ class MediaInfo:
     fps: float
     duration: float
     audio_streams: int
+
+
+@dataclass
+class Source:
+    """Un clip à monter : fichier, infos, et extrait gardé (début, durée)."""
+    path: Path
+    info: MediaInfo
+    start: float = 0.0
+    duration: float | None = None
+
+    @property
+    def length(self) -> float:
+        if self.duration is not None:
+            return self.duration
+        return max(0.0, self.info.duration - self.start)
 
 
 def find_ffmpeg(configured: str = "") -> str:
@@ -71,6 +106,8 @@ def probe(ffmpeg: str, path: Path) -> MediaInfo:
         raise RenderError(f"aucune piste vidéo dans {path.name}")
     line = video.group(0)
     size = re.search(r"(\d{2,5})x(\d{2,5})", line)
+    if not size:
+        raise RenderError(f"résolution illisible dans {path.name}")
     fps = re.search(r"([\d.]+) fps", line) or re.search(r"([\d.]+) tbr", line)
     dur = re.search(r"Duration: (\d+):(\d+):([\d.]+)", text)
     duration = (int(dur.group(1)) * 3600 + int(dur.group(2)) * 60 + float(dur.group(3))) if dur else 0.0
@@ -82,32 +119,101 @@ def probe(ffmpeg: str, path: Path) -> MediaInfo:
                      duration=duration, audio_streams=len(re.findall(r"Stream #\S+.*?Audio:", text)))
 
 
-def mean_volume(ffmpeg: str, path: Path, stream: str = "0:a:0") -> float | None:
+def _seek_args(start: float, duration: float | None) -> list[str]:
+    args = []
+    if start > 0:
+        args += ["-ss", f"{start:.3f}"]
+    if duration is not None:
+        args += ["-t", f"{duration:.3f}"]
+    return args
+
+
+def mean_volume(ffmpeg: str, path: Path, stream: str = "0:a:0", start: float = 0.0,
+                duration: float | None = None) -> float | None:
     """Volume moyen (dB) d'une piste audio, via le filtre volumedetect."""
-    proc = subprocess.run([ffmpeg, "-hide_banner", "-nostats", "-i", str(path), "-map", stream,
-                           "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True,
-                          encoding="utf-8", errors="replace", creationflags=IDLE_PRIORITY | NO_WINDOW)
+    proc = subprocess.run([ffmpeg, "-hide_banner", "-nostats", *_seek_args(start, duration), "-i", str(path),
+                           "-map", stream, "-af", "volumedetect", "-f", "null", "-"],
+                          capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          creationflags=IDLE_PRIORITY | NO_WINDOW)
     m = re.search(r"mean_volume: (-?[\d.]+) dB", proc.stderr)
     return float(m.group(1)) if m else None
 
 
-def music_gain(ffmpeg: str, sources: list[tuple[Path, "MediaInfo"]], music: Path, cfg,
-               audio_track: int = 0) -> float:
+def music_gain(ffmpeg: str, sources: list[Source], music: Path, cfg, audio_track: int = 0) -> float:
     """Gain à appliquer à la musique pour qu'elle soit `music_db_below_game` dB sous le jeu."""
     power, weight = 0.0, 0.0
-    for path, info in sources:
-        if not info.audio_streams:
+    for src in sources:
+        if not src.info.audio_streams:
             continue
-        db = mean_volume(ffmpeg, path, f"0:a:{min(audio_track, info.audio_streams - 1)}")
+        db = mean_volume(ffmpeg, src.path, f"0:a:{min(audio_track, src.info.audio_streams - 1)}",
+                         src.start, src.duration)
         if db is not None and db > -90:
-            power += info.duration * 10 ** (db / 10)
-            weight += info.duration
+            power += src.length * 10 ** (db / 10)
+            weight += src.length
     game_db = 10 * math.log10(power / weight) if weight else -40.0
     music_db = mean_volume(ffmpeg, music) or -20.0
     target = game_db - float(cfg["music_db_below_game"])
     return min(1.0, 10 ** ((target - music_db) / 20))
 
 
+# --- découpe des vidéos longues -------------------------------------------------
+def best_window(energies: list[float], window_blocks: int, tolerance: float = 0.97) -> int:
+    """Indice du bloc de départ de la fenêtre la plus « active ».
+
+    L'activité d'un bloc est son énergie au-dessus du niveau médian (les tirs et les
+    kills ressortent, le bruit de fond constant ne compte pas). À activité presque
+    égale, la fenêtre la plus tardive l'emporte : un clip Medal se termine sur l'action.
+    """
+    n = len(energies)
+    if window_blocks >= n:
+        return 0
+    med = sorted(energies)[n // 2]
+    act = [max(0.0, e - med) for e in energies]
+    prefix = [0.0]
+    for a in act:
+        prefix.append(prefix[-1] + a)
+    scores = [prefix[i + window_blocks] - prefix[i] for i in range(n - window_blocks + 1)]
+    best = max(scores)
+    if best <= 0:
+        return n - window_blocks           # aucun pic : on garde la fin
+    return max(i for i, s in enumerate(scores) if s >= best * tolerance)
+
+
+def action_start(ffmpeg: str, path: Path, total: float, window: float, audio_stream: int = 0) -> float:
+    """Début (s) de l'extrait de `window` secondes le plus intense d'une vidéo de `total` secondes."""
+    if total <= window:
+        return 0.0
+    rate, block = 4000, 1000            # blocs de 0,25 s
+    proc = subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-i", str(path),
+                           "-map", f"0:a:{audio_stream}", "-ac", "1", "-ar", str(rate), "-f", "s16le", "-"],
+                          capture_output=True, creationflags=IDLE_PRIORITY | NO_WINDOW)
+    raw = proc.stdout[: len(proc.stdout) // 2 * 2]
+    samples = array("h")
+    samples.frombytes(raw)
+    if proc.returncode != 0 or len(samples) < block * 4:
+        return round(total - window, 3)  # pas de son exploitable : la fin du clip
+    energies = []
+    for i in range(0, len(samples) - block + 1, block):
+        chunk = samples[i:i + block]
+        energies.append(sum(x * x for x in chunk) / block)
+    window_blocks = max(1, int(window * rate / block))
+    start = best_window(energies, window_blocks) * block / rate
+    return round(min(max(0.0, start), total - window), 3)
+
+
+def plan_trim(durations: list[float], max_total: float, min_keep: float = 5.0) -> tuple[int, float] | None:
+    """Si la vidéo dépasse `max_total`, renvoie (indice du clip le plus long, durée à garder)."""
+    total = sum(durations)
+    if max_total <= 0 or total <= max_total or not durations:
+        return None
+    i = max(range(len(durations)), key=lambda k: durations[k])
+    keep = max(min_keep, durations[i] - (total - max_total))
+    if keep >= durations[i]:
+        return None
+    return i, round(keep, 3)
+
+
+# --- graphe de filtres -------------------------------------------------------------
 def target_fps(src_fps: float, max_fps: int = 60) -> str:
     """60 fps si la source est en ~60 fps, sinon la cadence d'origine (plafonnée)."""
     if src_fps >= 47:
@@ -125,8 +231,44 @@ def foreground_size(w: int, h: int) -> tuple[int, int]:
     return round(OUT_H * w / h / 2) * 2, OUT_H
 
 
-def build_filter(infos: list[MediaInfo], cfg, audio_track: int = 0, music: bool = False,
-                 music_gain_value: float = 0.05) -> str:
+def _even(v: float) -> int:
+    return max(2, int(round(v / 2)) * 2)
+
+
+def killfeed_box(w: int, h: int) -> tuple[int, int, int, int] | None:
+    """Zone du kill feed dans l'image source (x, y, largeur, hauteur), paire."""
+    if w < h:   # vidéo déjà verticale : pas de kill feed à recopier
+        return None
+    x = _even(w - KF_LEFT * h)
+    cw = _even((KF_LEFT - KF_RIGHT) * h)
+    y = _even(KF_TOP * h)
+    ch = _even((KF_BOTTOM - KF_TOP) * h)
+    if x + cw > w:
+        cw = _even(w - x - 1)
+    return x, y, cw, ch
+
+
+def wrap_hook(text: str, width: int = HOOK_LINE_CHARS, max_lines: int = HOOK_MAX_LINES) -> list[str]:
+    words, lines, cur = text.split(), [], ""
+    for word in words:
+        if len(word) > width:
+            word = word[:width - 1] + "…"
+        if cur and len(cur) + 1 + len(word) > width:
+            lines.append(cur)
+            cur = word
+        else:
+            cur = f"{cur} {word}".strip()
+    if cur:
+        lines.append(cur)
+    if len(lines) > max_lines:
+        lines = lines[:max_lines]
+        lines[-1] = lines[-1][:width - 1].rstrip() + "…"
+    return lines
+
+
+def build_filter(sources: list[Source], cfg, audio_track: int = 0, music: bool = False,
+                 music_gain_value: float = 0.05, hook_files: list[str] | None = None,
+                 hook_font: str | None = None) -> str:
     """Graphe FFmpeg : chaque entrée est mise en 9:16, puis toutes sont enchaînées (concat).
 
     Toutes les entrées passent à la même cadence (60 fps si l'une d'elles est en ~60 fps)
@@ -136,12 +278,31 @@ def build_filter(infos: list[MediaInfo], cfg, audio_track: int = 0, music: bool 
     """
     sigma = float(cfg["background_blur_sigma"])
     bright = float(cfg["background_brightness"])
-    fps = target_fps(max(i.fps for i in infos), int(cfg["video_max_fps"]))
+    fps = target_fps(max(s.info.fps for s in sources), int(cfg["video_max_fps"]))
     fill = str(cfg["video_layout"]).lower() != "blur"
+    killfeed = fill and bool(cfg["killfeed_overlay"])
     parts, labels = [], []
-    for n, info in enumerate(infos):
+    for n, src in enumerate(sources):
+        info, length = src.info, src.length
         fw, fh = foreground_size(info.width, info.height)
-        if fill:
+        box = killfeed_box(info.width, info.height) if killfeed else None
+        if fill and box:
+            x, y, cw, ch = box
+            kh = _even(KF_OUT_W * ch / cw)
+            f = KF_FEATHER
+            parts.append(
+                f"[{n}:v:0]setsar=1,split=2[main{n}][kfsrc{n}];"
+                f"[main{n}]scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=increase:flags=lanczos,"
+                f"crop={OUT_W}:{OUT_H}[bg{n}];"
+                f"[kfsrc{n}]crop={cw}:{ch}:{x}:{y},scale={KF_OUT_W}:{kh}:flags=lanczos,format=yuva420p[kfc{n}];"
+                f"color=c=black:s={KF_OUT_W}x{kh}:r={fps}:d={length + 1:.3f},format=yuv420p,"
+                f"drawbox=x={f}:y={f}:w={KF_OUT_W - 2 * f}:h={kh - 2 * f}:color=white:t=fill,"
+                f"gblur=sigma={f / 2:g}[kfm{n}];"
+                f"[kfc{n}][kfm{n}]alphamerge[kf{n}];"
+                f"[bg{n}][kf{n}]overlay=x={KF_OUT_X}:y={KF_OUT_Y}:shortest=1,"
+                f"fps={fps},format=yuv420p,setsar=1,setpts=PTS-STARTPTS[v{n}]"
+            )
+        elif fill:
             parts.append(
                 f"[{n}:v:0]setsar=1,scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=increase:flags=lanczos,"
                 f"crop={OUT_W}:{OUT_H},fps={fps},format=yuv420p,setsar=1,setpts=PTS-STARTPTS[v{n}]"
@@ -158,85 +319,142 @@ def build_filter(infos: list[MediaInfo], cfg, audio_track: int = 0, music: bool 
             track = min(audio_track, info.audio_streams - 1)
             parts.append(
                 f"[{n}:a:{track}]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
-                f"asetpts=PTS-STARTPTS,apad,atrim=0:{info.duration:.3f}[a{n}]"
+                f"asetpts=PTS-STARTPTS,apad,atrim=0:{length:.3f}[a{n}]"
             )
         else:
-            parts.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{info.duration:.3f},"
+            parts.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{length:.3f},"
                          f"aformat=sample_fmts=fltp:channel_layouts=stereo[a{n}]")
         labels.append(f"[v{n}][a{n}]")
+
+    video_out = "[vcat]" if hook_files else "[v]"
+    audio_out = "[game]" if music else "[a]"
+    parts.append(f"{''.join(labels)}concat=n={len(sources)}:v=1:a=1{video_out}{audio_out}")
+
+    if hook_files:
+        # Accroche : une ligne par drawtext (chacune centrée), fondu de sortie.
+        end, fade = HOOK_SECONDS, HOOK_FADE
+        alpha = f"if(lt(t\\,0.15)\\,t/0.15\\,if(lt(t\\,{end - fade:g})\\,1\\,max(0\\,({end:g}-t)/{fade:g})))"
+        draws = []
+        for i, textfile in enumerate(hook_files):
+            draws.append(
+                f"drawtext=fontfile={hook_font}:textfile={textfile}:expansion=none:fontsize={HOOK_FONT_SIZE}:"
+                f"fontcolor=white:box=1:boxcolor=black@0.62:boxborderw=20:"
+                f"x=(w-text_w)/2:y={HOOK_Y + i * HOOK_LINE_SPACING}:alpha='{alpha}':enable='lt(t,{end:g})'"
+            )
+        parts.append("[vcat]" + ",".join(draws) + "[v]")
+
     if not music:
-        parts.append(f"{''.join(labels)}concat=n={len(infos)}:v=1:a=1[v][a]")
         return ";".join(parts)
     # Musique de fond (dernière entrée, bouclée) : très bas volume, fondus d'entrée et de
     # sortie, mixée sous le son du jeu sans le baisser (normalize=0).
-    total = sum(i.duration for i in infos)
-    vol = music_gain_value
+    total = sum(s.length for s in sources)
     fade_out = max(0.0, total - 2.0)
-    parts.append(f"{''.join(labels)}concat=n={len(infos)}:v=1:a=1[v][game]")
     parts.append(
-        f"[{len(infos)}:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
-        f"atrim=0:{total:.3f},asetpts=PTS-STARTPTS,volume={vol:g},"
+        f"[{len(sources)}:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+        f"atrim=0:{total:.3f},asetpts=PTS-STARTPTS,volume={music_gain_value:g},"
         f"afade=t=in:d=1.5,afade=t=out:st={fade_out:.3f}:d=2[bgm]"
     )
     parts.append("[game][bgm]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]")
     return ";".join(parts)
 
 
-def render(sources: list[tuple[Path, MediaInfo]], dest: Path, cfg, guard, audio_track: int = 0,
-           music: Path | None = None) -> Path:
+def _find_font() -> Path | None:
+    fonts = Path(r"C:\Windows\Fonts")
+    for name in HOOK_FONTS:
+        if (fonts / name).exists():
+            return fonts / name
+    return None
+
+
+def prepare_hook(text: str | None, work_dir: Path) -> tuple[list[str], str] | None:
+    """Écrit les lignes de l'accroche dans `work_dir` (chemins relatifs, sans « : » à échapper)."""
+    from .captions import burnable
+    if not text:
+        return None
+    text = burnable(text)
+    lines = wrap_hook(text)
+    font = _find_font()
+    if not lines or font is None:
+        if font is None:
+            get_logger().warning("Aucune police trouvée pour l'accroche : vidéo sans titre incrusté.")
+        return None
+    work_dir.mkdir(parents=True, exist_ok=True)
+    local_font = work_dir / ("hook_font" + font.suffix.lower())
+    if not local_font.exists() or local_font.stat().st_size != font.stat().st_size:
+        shutil.copy2(font, local_font)
+    files = []
+    for i, line in enumerate(lines):
+        p = work_dir / f"hook_line{i}.txt"
+        p.write_text(line, encoding="utf-8")
+        files.append(p.name)
+    return files, local_font.name
+
+
+def render(sources: list[Source], dest: Path, cfg, guard, audio_track: int = 0,
+           music: Path | None = None, music_offset: float = 0.0, hook: str | None = None,
+           work_dir: Path | None = None) -> Path:
     """Encode un ou plusieurs clips (bout à bout, dans l'ordre) en 9:16 dans `dest`.
 
-    Lève GameRunning si Valorant démarre pendant l'encodage.
+    Lève GameRunning si Valorant démarre pendant l'encodage (option stop_if_game_starts).
     """
     log = get_logger()
     ffmpeg = find_ffmpeg(cfg["ffmpeg_path"])
-    infos = [info for _, info in sources]
     dest.parent.mkdir(parents=True, exist_ok=True)
+    work_dir = work_dir or dest.parent / "render_tmp"
     tmp = dest.with_name(dest.stem + ".part.mp4")
     threads = int(cfg["ffmpeg_threads"])
     cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y"]
     if threads > 0:   # limite aussi les filtres (flou, mise à l'échelle), pas seulement x264
         cmd += ["-filter_complex_threads", str(threads)]
-    for path, _ in sources:
-        cmd += ["-i", str(path)]
+    for src in sources:
+        cmd += [*_seek_args(src.start, src.duration), "-i", str(src.path)]
     gain = 0.0
     if music is not None:
         gain = music_gain(ffmpeg, sources, music, cfg, audio_track)
-        cmd += ["-stream_loop", "-1", "-i", str(music)]
-        log.info("Musique de fond : %s (%g dB sous le son du jeu, gain %.4f)", music.name,
-                 float(cfg["music_db_below_game"]), gain)
+        cmd += ["-stream_loop", "-1", *_seek_args(music_offset, None), "-i", str(music)]
+        log.info("Musique de fond : %s (à %.0f s, %g dB sous le son du jeu, gain %.4f)", music.name,
+                 music_offset, float(cfg["music_db_below_game"]), gain)
+    hook_spec = prepare_hook(hook, work_dir) if (hook and cfg["hook_enabled"]) else None
+    if hook_spec:
+        log.info("Accroche incrustée (%g s) : %s", HOOK_SECONDS, hook)
     cmd += [
-        "-filter_complex", build_filter(infos, cfg, audio_track, music=music is not None,
-                                        music_gain_value=gain),
+        "-filter_complex", build_filter(sources, cfg, audio_track, music=music is not None,
+                                        music_gain_value=gain,
+                                        hook_files=hook_spec[0] if hook_spec else None,
+                                        hook_font=hook_spec[1] if hook_spec else None),
         "-map", "[v]", "-map", "[a]",
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
         "-c:v", "libx264", "-preset", str(cfg["video_preset"]), "-crf", str(cfg["video_crf"]),
         "-profile:v", "high", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
         "-threads", str(threads), str(tmp),
     ]
-    for path, info in sources:
-        log.info("Montage 9:16 : %s (%dx%d @ %.2f fps, %.1f s)", path.name, info.width, info.height,
-                 info.fps, info.duration)
+    for src in sources:
+        cut = f", extrait {src.start:.1f}-{src.start + src.length:.1f} s" if src.duration is not None else ""
+        log.info("Montage 9:16 : %s (%dx%d @ %.2f fps, %.1f s%s)", src.path.name, src.info.width,
+                 src.info.height, src.info.fps, src.length, cut)
     log.info("Rendu de %d clip(s), %.1f s au total -> %s", len(sources),
-             sum(i.duration for i in infos), dest.name)
+             sum(s.length for s in sources), dest.name)
     started = time.monotonic()
-    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                            creationflags=IDLE_PRIORITY | NO_WINDOW)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    # Erreurs FFmpeg dans un fichier : un tuyau non lu se remplirait (clip abîmé = milliers
+    # de lignes d'erreur) et bloquerait FFmpeg indéfiniment.
+    err_path = work_dir / "ffmpeg_stderr.log"
+    with err_path.open("wb") as err_fh:
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=err_fh, cwd=str(work_dir),
+                                creationflags=IDLE_PRIORITY | NO_WINDOW)
+        try:
+            while proc.poll() is None:
+                guard.check()
+                time.sleep(1)
+        except BaseException:   # GameRunning, Ctrl+C... : on ne laisse ni FFmpeg ni fichier partiel
+            proc.kill()
+            proc.wait()
+            tmp.unlink(missing_ok=True)
+            raise
     try:
-        while proc.poll() is None:
-            guard.check()
-            time.sleep(1)
-    except GameRunning:
-        proc.kill()
-        proc.wait()
-        tmp.unlink(missing_ok=True)
-        raise
-    except BaseException:
-        proc.kill()
-        proc.wait()
-        tmp.unlink(missing_ok=True)
-        raise
-    err = proc.stderr.read().decode("utf-8", "replace") if proc.stderr else ""
+        err = err_path.read_bytes()[-4000:].decode("utf-8", "replace")
+    except OSError:
+        err = ""
     if proc.returncode != 0:
         tmp.unlink(missing_ok=True)
         raise RenderError(f"FFmpeg a échoué ({proc.returncode}) : {err.strip()[:800]}")

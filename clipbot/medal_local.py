@@ -40,6 +40,49 @@ TRIM = re.compile(r"-trim-(\d{10,13})$|-render", re.IGNORECASE)
 PATH_IN_BLOB = re.compile(r"[A-Za-z]:(?:\\\\|\\)[^\x00-\x1f\"]*")
 
 
+def blob_string(blob: bytes, key: bytes) -> str | None:
+    """Valeur texte d'une clé des métadonnées Medal.
+
+    Octet de type après la clé : quartet bas 7 = texte, 8 = texte échappé (\\" et \\\\) ;
+    quartet haut < 0xC = longueur (octets), 0xC = longueur sur l'octet suivant,
+    0xD = longueur sur les deux octets suivants.
+    """
+    i = blob.find(key)
+    if i < 0:
+        return None
+    j = i + len(key)
+    if j >= len(blob):
+        return None
+    tag = blob[j]
+    kind, size = tag & 0x0F, tag >> 4
+    if kind not in (7, 8):
+        return None
+    if size < 0xC:
+        n, start = size, j + 1
+    elif size == 0xC:
+        if j + 1 >= len(blob):
+            return None
+        n, start = blob[j + 1], j + 2
+    elif size == 0xD:
+        n, start = int.from_bytes(blob[j + 1:j + 3], "big"), j + 3
+    else:
+        return None
+    raw = blob[start:start + n]
+    if len(raw) != n:
+        return None
+    text = raw.decode("utf-8", "replace")
+    if kind == 8:
+        text = text.replace('\\"', '"').replace("\\\\", "\\")
+    return text
+
+
+def title_from_blob(meta) -> str | None:
+    if meta is None:
+        return None
+    blob = meta if isinstance(meta, bytes) else str(meta).encode("utf-8", "replace")
+    return blob_string(blob, b"contentTitle")
+
+
 def is_screenshot_blob(meta) -> bool:
     """La ligne de la bibliothèque Medal est-elle une capture d'écran ?"""
     if meta is None:
@@ -51,8 +94,20 @@ def is_screenshot_blob(meta) -> bool:
         value = blob[m.end():m.end() + size]
         if value.isdigit() and int(value) in SCREENSHOT_TYPES:
             return True
-    t = TITLE_IN_BLOB.search(blob)
-    return bool(t and SCREENSHOT_TITLE.search(t.group(1).decode("latin-1")))
+    t = blob_string(blob, b"contentTitle")
+    if t is None:   # format inconnu : lecture approximative du titre
+        m = TITLE_IN_BLOB.search(blob)
+        t = m.group(1).decode("latin-1") if m else None
+    return bool(t and SCREENSHOT_TITLE.search(t))
+
+
+def _best_title(*candidates: str | None) -> str | None:
+    """Premier titre parlant (un montage « Untitled » hérite du titre de l'original)."""
+    from .captions import clean_title
+    for c in candidates:
+        if clean_title(c):
+            return c
+    return next((c for c in candidates if c), None)
 
 
 def find_medal_db(appdata: Path, user_id: str | None = None) -> Path | None:
@@ -172,6 +227,7 @@ class MedalLibrary:
             con.close()
 
         screenshots = sum(1 for r in rows if is_screenshot_blob(r[6]))
+        titles = {r[4]: title_from_blob(r[6]) for r in rows}
         rows = [r[:6] for r in rows if not is_screenshot_blob(r[6])]
         by_local: dict[str, tuple] = {r[4]: r for r in rows}
         clips: list[Clip] = []
@@ -210,6 +266,7 @@ class MedalLibrary:
                 path=path if exists else None,
                 remote_id=rid, local_id=lid, is_edit=is_edit,
                 edited_at=float(created or 0),
+                title=_best_title(titles.get(lid), titles.get(parent_id) if parent_id else None),
             ))
         n_local = sum(c.source == "local" for c in clips)
         self.log.info("Bibliothèque Medal : %d clips Valorant sur le disque, %d uniquement en ligne "
