@@ -29,7 +29,7 @@
     "facebook": ["valorant", "valorantclips", "valorantmoments", "fps", "reels"]
   },
   "caption_blank_lines": 4,
-  "hook_enabled": true,
+  "hook_enabled": false,
 
   "ffmpeg_path": "",
   "video_layout": "fill",

@@ -303,6 +303,8 @@ def test_error_after_final_click_counts_as_sent_whatever_its_type(tmp_path):
 def test_render_retries_without_the_title_when_ffmpeg_fails(tmp_path):
     from clipbot.video import RenderError
     app = app_for_tests(tmp_path)
+    assert app.cfg["hook_enabled"] is False              # par défaut : pas de titre incrusté
+    app.cfg.data["hook_enabled"] = True
     calls = []
 
     def fake_render(segments, number, guard, title, hook=True):

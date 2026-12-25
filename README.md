@@ -36,7 +36,7 @@ Planificateur Windows (toutes les heures + réveil du PC à 13h01, heure de Pari
 - **Vidéos longues raccourcies** : au-delà de 60 s, seule la minute la plus intense est gardée (repérée au son : tirs, kills), pour que la vidéo reste un Short / Reel.
 - **Montage 9:16 plein écran** 1080x1920 pour téléphone : le clip est agrandi et recadré au centre (viseur au milieu), H.264/AAC, 60 fps si la source est en 60 fps. Avec `"video_layout": "blur"`, le clip reste entier au centre sur un fond flouté.
   - **Kill feed recopié** : le recadrage coupe le kill feed (en haut à droite du jeu) ; il est recopié en haut à droite de la vidéo verticale.
-  - **Titre Medal incrusté** pendant les 3 premières secondes (« Clean quadra yoru »…), quand le clip a un vrai titre.
+  - Pas de titre incrusté sur la vidéo : le titre Medal figure seulement dans la légende (réactivable avec `hook_enabled`).
 - **Légende** : `1 day 1 clip #N – titre Medal` en première ligne, puis **5 hashtags** cachés quelques lignes plus bas derrière des lignes invisibles (caractère U+2800) : ils n'apparaissent qu'en ouvrant la description. Le `#N` du numéro contient un caractère invisible (U+2060) : il s'affiche comme du texte, pas comme un hashtag.
 - **Son du jeu remonté** quand Medal l'a enregistré trop bas (fréquent : environ -41 LUFS), sans saturer.
 - **Musique de fond libre de droits** (CC0), très bas volume (17 dB sous le son du jeu), **une musique différente par vidéo** : voir [Musique](#musique).
@@ -193,7 +193,7 @@ Les clés absentes prennent leur valeur par défaut ; `config.example.json` les 
 | `max_catch_up_days` | `2` | Jours manqués rattrapés au maximum. |
 | `hashtags` | 5 par plateforme | `{"tiktok": [...], "youtube": [...], ...}` ou une seule liste pour toutes ; 5 au maximum sont utilisés. |
 | `caption_blank_lines` | `4` | Lignes invisibles entre la 1re ligne et les hashtags. |
-| `hook_enabled` | `true` | Titre Medal incrusté dans les 3 premières secondes. |
+| `hook_enabled` | `false` | Titre Medal incrusté dans les 3 premières secondes (désactivé : le titre est déjà dans la légende). |
 | `killfeed_overlay` | `true` | Kill feed recopié en haut à droite (mode `fill`). |
 | `ffmpeg_path` | `""` | Chemin de FFmpeg ; vide = PATH puis imageio-ffmpeg. |
 | `video_layout` | `fill` | `fill` = plein écran (zoom + recadrage au centre), `blur` = clip entier sur fond flouté. |

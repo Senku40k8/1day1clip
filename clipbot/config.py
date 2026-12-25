@@ -52,7 +52,7 @@ DEFAULTS: dict[str, Any] = {
     # derrière des lignes invisibles (U+2800).
     "hashtags": DEFAULT_HASHTAGS,
     "caption_blank_lines": 4,
-    "hook_enabled": True,             # titre Medal incrusté dans les 3 premières secondes
+    "hook_enabled": False,            # titre Medal incrusté dans les 3 premières secondes (le titre reste dans la légende)
     # --- Vidéo -------------------------------------------------------------
     "ffmpeg_path": "",                # vide = PATH puis binaire fourni par imageio-ffmpeg
     "video_layout": "fill",           # fill = plein écran téléphone (zoom + recadrage), blur = clip entier sur fond flouté
