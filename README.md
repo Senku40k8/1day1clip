@@ -247,13 +247,11 @@ Le journal complet est dans `logs\1day1clip.log`, avec une capture d'écran à c
 
 ## Musique
 
-Le dossier `music\` contient 20 morceaux **CC0 (domaine public)** d'[OpenGameArt.org](https://opengameart.org), listés avec leur empreinte dans `music\sources.json` et téléchargés automatiquement s'ils manquent. Chaque vidéo a son morceau (ordre mélangé à chaque cycle, jamais deux fois le même d'affilée), qui démarre à un endroit différent. Tu peux ajouter tes propres morceaux libres de droits dans ce dossier.
+Le dossier `music\` contient 12 morceaux **CC0 (domaine public)** énergiques (électro/cyberpunk, combat, orchestral ; pas de lofi ni de musique d’ascenseur) d'[OpenGameArt.org](https://opengameart.org), listés avec leur empreinte dans `music\sources.json` et téléchargés automatiquement s'ils manquent. Chaque vidéo a son morceau (ordre mélangé à chaque cycle, jamais deux fois le même d'affilée), qui démarre à un endroit différent. Tu peux ajouter tes propres morceaux libres de droits dans ce dossier.
 
 Merci aux auteurs (CC0, aucune attribution requise) :
 
 - [T & T Free Cyberpunk Pack](https://opengameart.org/content/t-t-free-cyberpunk-pack) – tricksntraps
-- [lofi Compilation](https://opengameart.org/content/lofi-compilation) et [Free Run](https://opengameart.org/content/free-run-8-bitish) – TAD
-- [Chill lofi inspired](https://opengameart.org/content/chill-lofi-inspired) – omfgdude
 - [Fast fight / battle music](https://opengameart.org/content/fast-fight-battle-music) – Bonsaiheldin
 - [Cyberpunk Moonlight Sonata](https://opengameart.org/content/cyberpunk-moonlight-sonata) – Joth
 - [Battle Theme](https://opengameart.org/content/battle-theme-0) – Wolfgang_

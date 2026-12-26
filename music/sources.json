@@ -92,76 +92,6 @@
       "bytes": 12837311
     },
     {
-      "file": "A cup of tea_0.mp3",
-      "title": "lofi Compilation",
-      "author": "TAD",
-      "license": "CC0 1.0",
-      "page": "https://opengameart.org/content/lofi-compilation",
-      "url": "https://opengameart.org/sites/default/files/A%20cup%20of%20tea_0.mp3",
-      "sha256": "03f8128bfa193e9fee5f0647f189baeb7adbf2a1f7b0fecf849ad57e6355091c",
-      "bytes": 3377068
-    },
-    {
-      "file": "Bartender_0.mp3",
-      "title": "lofi Compilation",
-      "author": "TAD",
-      "license": "CC0 1.0",
-      "page": "https://opengameart.org/content/lofi-compilation",
-      "url": "https://opengameart.org/sites/default/files/Bartender_0.mp3",
-      "sha256": "5cbbbe5058ed31d5a9288529ac7b4c3e16a440aad5a4b603bb8bc90df54708d4",
-      "bytes": 5924279
-    },
-    {
-      "file": "Cat caffe_0.mp3",
-      "title": "lofi Compilation",
-      "author": "TAD",
-      "license": "CC0 1.0",
-      "page": "https://opengameart.org/content/lofi-compilation",
-      "url": "https://opengameart.org/sites/default/files/Cat%20caffe_0.mp3",
-      "sha256": "896b036154c439e0790fa821bf4a5a1d208d17954c8db1b10c72a6d053c7d3d9",
-      "bytes": 2748984
-    },
-    {
-      "file": "Cue_0.mp3",
-      "title": "lofi Compilation",
-      "author": "TAD",
-      "license": "CC0 1.0",
-      "page": "https://opengameart.org/content/lofi-compilation",
-      "url": "https://opengameart.org/sites/default/files/Cue_0.mp3",
-      "sha256": "c97929e1a7b209d0ce24445d33396e3272b4675f50c3d72dbaa315c0152372a4",
-      "bytes": 3020681
-    },
-    {
-      "file": "Florist_0.mp3",
-      "title": "lofi Compilation",
-      "author": "TAD",
-      "license": "CC0 1.0",
-      "page": "https://opengameart.org/content/lofi-compilation",
-      "url": "https://opengameart.org/sites/default/files/Florist_0.mp3",
-      "sha256": "c68ac934076d05883376badb440d945738b9e075d493e03d4d00e05354945738",
-      "bytes": 2716234
-    },
-    {
-      "file": "Oceanside_0.mp3",
-      "title": "lofi Compilation",
-      "author": "TAD",
-      "license": "CC0 1.0",
-      "page": "https://opengameart.org/content/lofi-compilation",
-      "url": "https://opengameart.org/sites/default/files/Oceanside_0.mp3",
-      "sha256": "deff92ce46a101ee4ded838de9afcfcb99d6d8f4d227a483a5000d91684d69f6",
-      "bytes": 2466712
-    },
-    {
-      "file": "ChillLofi.ogg",
-      "title": "Chill lofi inspired",
-      "author": "omfgdude",
-      "license": "CC0 1.0",
-      "page": "https://opengameart.org/content/chill-lofi-inspired",
-      "url": "https://opengameart.org/sites/default/files/ChillLofi.ogg",
-      "sha256": "7ea7fd1b7c95ed1ca5f6ebb796626570137bcb75c7f2ea87b6c61212c7a86694",
-      "bytes": 6486377
-    },
-    {
       "file": "fight.ogg",
       "title": "Fast fight / battle music",
       "author": "Bonsaiheldin",
@@ -180,16 +110,6 @@
       "url": "https://opengameart.org/sites/default/files/Cyberpunk%20Moonlight%20Sonata%20v2.mp3",
       "sha256": "c195845dab8b18c1086dafd1d70e5efd5350db3762d58a4abdaaee36bc82bff8",
       "bytes": 2338920
-    },
-    {
-      "file": "Project 2 marioish_0.mp3",
-      "title": "Free Run [8 bit(ish)]",
-      "author": "TAD",
-      "license": "CC0 1.0",
-      "page": "https://opengameart.org/content/free-run-8-bitish",
-      "url": "https://opengameart.org/sites/default/files/Project%202%20marioish_0.mp3",
-      "sha256": "38f58953251567db69ce339956741050d3b7d76e2c291f8460df2bd9895567f4",
-      "bytes": 2002777
     },
     {
       "file": "Battle.mp3",
