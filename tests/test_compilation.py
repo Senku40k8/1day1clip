@@ -143,7 +143,7 @@ def test_quiet_medal_audio_is_raised_before_placing_the_music():
     boost = 20 * math.log10(game)
     assert abs(boost - 20.5) < 0.01                        # jeu remonté à -24 dB
     assert -23.0 + boost <= -1.5                           # sans saturer
-    assert abs((-9.4 + 20 * math.log10(music)) - (-24.0 - 17)) < 0.01   # musique 17 dB sous le jeu remonté
+    assert abs((-9.4 + 20 * math.log10(music)) - (-24.0 - 19)) < 0.01   # musique 19 dB sous le jeu remonté
     # crête déjà haute : la remontée s'arrête à -1,5 dBFS
     game, _ = plan_gains([(10.0, -40.0, -5.0)], None, cfg)
     assert abs(20 * math.log10(game) - 3.5) < 0.01

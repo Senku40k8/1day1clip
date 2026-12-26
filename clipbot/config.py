@@ -67,7 +67,7 @@ DEFAULTS: dict[str, Any] = {
     "music_enabled": True,            # musique de fond libre de droits, très bas volume
     "music_dir": "music",             # morceaux CC0 (music/sources.json) ; vide = ambiance générée
     "game_audio_target_db": -24,      # son du jeu remonté vers ce volume moyen s'il est plus bas (0 = jamais)
-    "music_db_below_game": 17,        # la musique est 17 dB sous le son moyen du jeu (après remontée)
+    "music_db_below_game": 19,        # la musique est 19 dB sous le son moyen du jeu (après remontée)
     # --- Plateformes --------------------------------------------------------
     # TikTok publie le clip du jour ; les autres reprennent les mêmes vidéos (même
     # numéro) et rattrapent leur retard à 2 par jour maximum. À activer une fois le
